@@ -22,11 +22,12 @@ from core.compositor import (
     IDENTITY_TRANSFORM,
     LayerTransform,
     PRESET_ORDER,
+    SUPPORTED_EXTENSIONS,
     aspect_ratio_matches,
     build_composite,
     build_layer_preview,
     get_layout_preset,
-    list_products,
+    list_products_from_source,
     load_layers,
 )
 from ui import theme
@@ -60,6 +61,7 @@ PRESET_SUBLABEL = {
     "16:9": "1920×1080",
     "3:4": "1080×1440",
 }
+PRODUCT_FILE_FILTER = f"商品檔案 ({' '.join(f'*{ext}' for ext in SUPPORTED_EXTENSIONS)})"
 
 
 class MainWindow(QMainWindow):
@@ -272,7 +274,7 @@ class MainWindow(QMainWindow):
 
         v.addWidget(SectionHeader("folder", "資料夾", "Folders"))
 
-        self._input_row = PathRow("folder", "商品資料夾", "Products")
+        self._input_row = PathRow("folder", "商品來源", "Source")
         self._output_row = PathRow("folder", "輸出資料夾", "Output")
         self._input_row.browse_requested.connect(self._browse_input)
         self._output_row.browse_requested.connect(self._browse_output)
@@ -282,8 +284,12 @@ class MainWindow(QMainWindow):
 
     def _build_bottom(self) -> QWidget:
         container = QFrame()
+        # Scope selector to this frame only — a bare "QFrame {...}" rule would
+        # cascade into every nested QFrame (progress track, progress fill, …)
+        # and paint a phantom 1px border-top on each of them.
+        container.setObjectName("bottomBar")
         container.setStyleSheet(
-            f"QFrame {{ background: {theme.BG_PANEL}; border-top: 1px solid {theme.BORDER}; }}"
+            f"QFrame#bottomBar {{ background: {theme.BG_PANEL}; border-top: 1px solid {theme.BORDER}; }}"
         )
         v = QVBoxLayout(container)
         v.setContentsMargins(14, 14, 14, 14)
@@ -607,7 +613,23 @@ class MainWindow(QMainWindow):
         self._update_state()
 
     def _browse_input(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "選擇商品資料夾")
+        chooser = QMessageBox(self)
+        chooser.setIcon(QMessageBox.Icon.Question)
+        chooser.setWindowTitle("選擇商品來源")
+        chooser.setText("請選擇單張商品檔案，或包含多個商品的資料夾。")
+        file_button = chooser.addButton("單張檔案", QMessageBox.ButtonRole.AcceptRole)
+        folder_button = chooser.addButton("資料夾", QMessageBox.ButtonRole.ActionRole)
+        chooser.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+        chooser.exec()
+
+        clicked = chooser.clickedButton()
+        if clicked == file_button:
+            path, _ = QFileDialog.getOpenFileName(self, "選擇單張商品", "", PRODUCT_FILE_FILTER)
+        elif clicked == folder_button:
+            path = QFileDialog.getExistingDirectory(self, "選擇商品資料夾")
+        else:
+            return
+
         if path:
             self._input_row.set_text(path)
             self._reload_product_list()
@@ -622,10 +644,10 @@ class MainWindow(QMainWindow):
             self._preview.set_products([])
             return
         try:
-            self._products = list_products(Path(input_text))
+            self._products = list_products_from_source(Path(input_text))
         except Exception:
             self._products = []
-        # Reset per-product state for a new folder.
+        # Reset per-product state for a new source.
         self._product_transforms.clear()
         self._current_product_path = self._products[0] if self._products else None
         self._preview.set_products(self._products)
@@ -672,7 +694,7 @@ class MainWindow(QMainWindow):
                 product_path = self._products[0]
             if self._input_row.text():
                 if not self._products:
-                    self._preview.set_status("資料夾內沒有找到圖片或影片檔案", error=True)
+                    self._preview.set_status("商品來源沒有找到圖片或影片檔案", error=True)
                     return
                 composite = build_composite(
                     self._current_preset_id,
@@ -701,7 +723,7 @@ class MainWindow(QMainWindow):
             return
 
         if not self._input_row.text():
-            QMessageBox.warning(self, "警告", "請先選擇商品資料夾。")
+            QMessageBox.warning(self, "警告", "請先選擇商品來源。")
             return
         if not self._output_row.text():
             QMessageBox.warning(self, "警告", "請先選擇輸出資料夾。")
@@ -712,11 +734,11 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "警告", "請至少選擇前景套框或後景底圖。")
             return
 
-        input_dir = Path(self._input_row.text())
+        input_source = Path(self._input_row.text())
         output_dir = Path(self._output_row.text())
-        products = list_products(input_dir)
+        products = list_products_from_source(input_source)
         if not products:
-            QMessageBox.warning(self, "警告", "商品資料夾內沒有圖片或影片檔案。")
+            QMessageBox.warning(self, "警告", "商品來源沒有圖片或影片檔案。")
             return
 
         layer_error = self._validate_layers()
@@ -732,7 +754,7 @@ class MainWindow(QMainWindow):
         }
         self._worker = CompositeWorker(
             self._current_preset_id,
-            input_dir,
+            input_source,
             output_dir,
             background_path=bg,
             foreground_path=fg,

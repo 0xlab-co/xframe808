@@ -314,8 +314,11 @@ class CropDialog(QDialog):
         root.addWidget(hint)
 
         frame = QFrame()
+        # Scope to this frame; a bare QFrame {...} would cascade to any nested
+        # QFrame and paint a phantom border around it.
+        frame.setObjectName("cropPanel")
         frame.setStyleSheet(
-            f"QFrame {{ background: {theme.BG_ELEVATED}; border: 1px solid {theme.BORDER}; border-radius: {theme.RADIUS}px; }}"
+            f"QFrame#cropPanel {{ background: {theme.BG_ELEVATED}; border: 1px solid {theme.BORDER}; border-radius: {theme.RADIUS}px; }}"
         )
         frame_layout = QVBoxLayout(frame)
         frame_layout.setContentsMargins(12, 12, 12, 12)

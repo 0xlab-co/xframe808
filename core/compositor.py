@@ -402,6 +402,14 @@ def list_products(input_dir: Path) -> list[Path]:
     )
 
 
+def list_products_from_source(source: Path) -> list[Path]:
+    if source.is_dir():
+        return list_products(source)
+    if source.is_file() and source.suffix.lower() in SUPPORTED_EXTENSIONS:
+        return [source]
+    return []
+
+
 def _process_video_product(
     product_path: Path,
     out_path: Path,
@@ -487,7 +495,7 @@ def batch_composite(
         background_crop_box=background_crop_box,
         foreground_crop_box=foreground_crop_box,
     )
-    products = list_products(input_dir)
+    products = list_products_from_source(input_dir)
     total = len(products)
     output_dir.mkdir(parents=True, exist_ok=True)
     product_transforms = product_transforms or {}

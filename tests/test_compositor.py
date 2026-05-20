@@ -17,6 +17,7 @@ from core.compositor import (
     flatten_on_white,
     get_layout_preset,
     list_products,
+    list_products_from_source,
     load_layer,
     remove_edge_connected_near_white,
 )
@@ -186,6 +187,36 @@ class CompositorTests(unittest.TestCase):
         products = list_products(input_dir)
 
         self.assertEqual([path.name for path in products], ["A.PNG", "B.WEBP"])
+
+    def test_list_products_from_source_accepts_single_image_file(self):
+        product_path = self.make_image("single.png", (20, 20), (255, 0, 0, 255))
+
+        products = list_products_from_source(product_path)
+
+        self.assertEqual(products, [product_path])
+
+    def test_batch_composite_accepts_single_product_file(self):
+        preset = get_layout_preset("1:1")
+        output_dir = self.tmp_path / "single_output"
+        product_path = self.make_image("single.png", (100, 100), (0, 255, 0, 255))
+        background_path = self.make_image(
+            "white_bg.png", preset.canvas_size, (255, 255, 255, 255)
+        )
+
+        progress = list(
+            batch_composite(
+                "1:1",
+                product_path,
+                output_dir,
+                background_path=background_path,
+            )
+        )
+
+        self.assertEqual(len(progress), 1)
+        current, total, output_path = progress[0]
+        self.assertEqual((current, total), (1, 1))
+        self.assertEqual(output_path.name, "single_套框.png")
+        self.assertTrue(output_path.exists())
 
     def test_transparent_product_is_cropped_before_scaling(self):
         preset = get_layout_preset("1:1")

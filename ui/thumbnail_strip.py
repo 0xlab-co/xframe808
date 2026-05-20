@@ -265,7 +265,7 @@ class ThumbnailStrip(QFrame):
         self._row.setSpacing(6)
         self._row.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
-        self._placeholder = QLabel("選好商品資料夾後，這裡會列出縮圖  ·  Pick a product folder")
+        self._placeholder = QLabel("選好商品來源後，這裡會列出縮圖  ·  Pick a product source")
         self._placeholder.setStyleSheet(
             f"color: {theme.TEXT_MUTED}; font-size: 11px; padding: 0 12px;"
         )

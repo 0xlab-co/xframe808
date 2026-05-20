@@ -2,6 +2,17 @@
 
 本檔記錄 xFRAME808 的版本改動。格式參照 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/)。
 
+## [3.3.2] - 2026-04-23
+
+### Added
+
+- **單張商品來源**：商品來源現在可選單張圖片 / 影片，或維持原本選資料夾批次處理；預覽、縮圖列、商品微調與輸出命名沿用同一套流程。
+
+### Fixed
+
+- **處理進度條出現多餘細線**：`_build_bottom()` 的底欄 container 使用裸 `QFrame { ... }` QSS，Qt 會把該 rule 連帶套到所有子層 QFrame，造成進度條軌道 / 填色條等子 widget 各自長出一條 1px phantom border-top。改為 `QFrame#bottomBar` 以 objectName 限縮 selector，處理進度區塊恢復乾淨。
+- 同步修正 `ui/crop_dialog.py` 同一模式（目前未外顯 bug，但若未來加入巢狀 QFrame 會踩到同一個 QSS cascade 問題）。
+
 ## [3.3.1] - 2026-04-23
 
 ### Fixed
