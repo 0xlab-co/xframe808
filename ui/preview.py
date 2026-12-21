@@ -45,11 +45,13 @@ def _draw_photos(painter: QPainter, area: QRectF) -> None:
 
 
 class _Canvas(QWidget):
+    sampled = Signal(QColor)
     text_selected = Signal(int)
     text_moved = Signal(float, float)
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._sampling = False
         self.text_boxes = []
         self._selected = -1
         self._drag_offset = None
@@ -110,7 +112,25 @@ class _Canvas(QWidget):
                 return i
         return -1
 
+    def set_sampling(self, on):
+        self._sampling = on
+        self._drag_offset = None
+        if on:
+            self.setCursor(Qt.CursorShape.CrossCursor)
+        else:
+            self.unsetCursor()
+
     def mousePressEvent(self, event):
+        if self._sampling:
+            pos = event.position()
+            if (self._pixmap is not None and self._fit_rect().contains(pos)
+                    and event.button() == Qt.MouseButton.LeftButton):
+                point = self._to_canvas(pos)
+                image = self._pixmap.toImage()
+                x = min(int(point.x()), image.width()-1)
+                y = min(int(point.y()), image.height()-1)
+                self.sampled.emit(image.pixelColor(x, y))
+            return
         i = self._hit(event.position())
         if event.button() == Qt.MouseButton.LeftButton and i >= 0:
             self._drag_offset = self._to_canvas(event.position()) - self.text_boxes[i].topLeft()
@@ -120,6 +140,8 @@ class _Canvas(QWidget):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
+        if self._sampling:
+            return
         if self._drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
             pos = self._to_canvas(event.position()) - self._drag_offset
             self.text_moved.emit(pos.x(), pos.y())

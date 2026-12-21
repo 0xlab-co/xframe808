@@ -1,4 +1,4 @@
-# xFRAME808 3.5.0
+# xFRAME808 3.5.1
 
 桌面商品套框工具。可選單一圖片、影片或資料夾，加入文字、前景套框與後景底圖，再將成品存到指定位置。此版本從 v3.4.0 延伸，供公司內部測試。請依實際交付檔案確認簽章和公證狀態。
 
@@ -24,6 +24,13 @@
 2. 切到「文字」，直接輸入第一段，按 Enter 換行。按「新增」可將標題、折扣、日期分成獨立圖層。用上方選單或點預覽中的文字切換圖層。垃圾桶只刪除目前這段。
 3. 選字型和字重，設定字級及顏色。靠左、置中、靠右會調整同一段中的多行文字。在預覽上拖曳文字，或輸入以左上角為原點的 X、Y 像素位置。切換比例後會保留文字設定，請重新確認位置和換行。
 4. 選擇輸出資料夾再按「開始套框」。整批商品共用文字，影片的每一幀都會顯示。文字會在前景上方，選取框不會匯出。文字內容只在本次開啟期間保留。
+
+### 字型試排與選色
+
+- 點「字型」會在左欄用目前的文案試排。按字型名稱即可選用，按右上角 × 或 Esc 可返回。清單底部可載入本機字型檔。字重、文字圖層也用相同的選法，支援上下鍵移動和 Enter 確認。
+- 點「顏色」後，從 28 個常用色票挑色，也可以輸入六位 HEX 色碼。「自訂顏色」可直接拖動色域與色相，點 RGB／HSV 切換數值。兩個色彩控制也可用方向鍵細調。
+- 「預覽取色」會從右側合成圖讀取一個像素，不會取到選取框或畫布外的顏色。在取色中按 Esc 可退出取色模式。
+- 試色時預覽會立即更新。「還原」可回到開啟面板時的顏色。「套用」確認並記住本次工作階段最近使用的顏色，「取消」或退出面板會放棄試色。回到文字編輯後即可輸出。
 
 ### 字型選擇
 
@@ -55,8 +62,8 @@ macOS 建置、簽署和公證請參考 [docs/macos.md](docs/macos.md)。在 Win
 ```powershell
 python -m pip install pyinstaller==6.22.3
 .\scripts\build_win.bat
-python scripts/build_windows_internal.py --stage dist/xFRAME808 --output dist/xFRAME808-3.5.0-Windows-x64-Setup.exe
-Compress-Archive -Path dist/xFRAME808 -DestinationPath dist/xFRAME808-3.5.0-Windows-x64-Portable.zip
+python scripts/build_windows_internal.py --stage dist/xFRAME808 --output dist/xFRAME808-3.5.1-Windows-x64-Setup.exe
+Compress-Archive -Path dist/xFRAME808 -DestinationPath dist/xFRAME808-3.5.1-Windows-x64-Portable.zip
 ```
 
 建置前請確認輸出資料夾沒有額外檔案。NSIS 依照安裝清單逐一移除檔案，保留使用者另加的檔案。既有的 GitHub Actions 發行流程仍使用 Inno Setup 6，Mac 作業只產生本機測試用的 DMG。

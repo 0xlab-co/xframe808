@@ -2,48 +2,21 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFontDatabase, QPainter, QPixmap, QIcon
+from PySide6.QtGui import QColor, QFontDatabase, QPainter, QPixmap, QIcon, QShortcut, QKeySequence
 from PySide6.QtWidgets import (
-    QButtonGroup, QColorDialog, QComboBox, QFileDialog, QFrame,
-    QHBoxLayout, QMessageBox, QPlainTextEdit, QSizePolicy, QSpinBox, QVBoxLayout,
+    QButtonGroup, QFileDialog, QFrame,
+    QHBoxLayout, QMessageBox, QPlainTextEdit, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from ui import theme
+from ui.choice_page import Choice, ChoicePage, LOAD
+from ui.color_page import ColorPage
 from ui.text_render import NOTO, WEIGHTS, TextLayer, font_choices, register_noto
 from ui.widgets import button, icon, label
 
 STYLE_NAMES = {"Thin": "極細", "ExtraLight": "特細", "Light": "細體", "Regular": "標準",
                "Medium": "中黑", "SemiBold": "半粗", "Bold": "粗體", "ExtraBold": "特粗",
                "Black": "超粗", "Black Italic": "超粗斜體", "Book": "書體"}
-LOAD = "__load_font__"
-
-
-class Choice(QComboBox):
-    def __init__(self, title):
-        super().__init__()
-        self.setAccessibleName(title)
-        self.setMinimumWidth(0)
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(36)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setStyleSheet(f"""
-            QComboBox {{ background: {theme.BG_BASE}; border-radius: 12px;
-                         padding: 0 28px 0 10px; border: 2px solid transparent; }}
-            QComboBox:focus {{ border-color: {theme.ACCENT}; }}
-            QComboBox::drop-down {{ border: none; width: 0; }}
-            QComboBox::down-arrow {{ image: none; }}
-            QAbstractItemView {{ background: {theme.BG_BASE}; padding: 4px;
-                selection-background-color: {theme.ACCENT}; selection-color: white; }}
-        """)
-
-    def paintEvent(self, event):
-        super().paintEvent(event)
-        p = QPainter(self)
-        icon("chevron-down", 15).paint(p, self.width()-24, (self.height()-15)//2, 15, 15)
-        p.end()
-
-    def wheelEvent(self, event):
-        event.ignore()
 
 
 def _number(title, start, end):
@@ -55,7 +28,7 @@ def _number(title, start, end):
     box.setFixedHeight(36)
     box.setStyleSheet(f"""
         QSpinBox {{ background: {theme.BG_BASE}; border: 2px solid transparent;
-                   border-radius: 12px; font-size: 14px; }}
+                   border-radius: 18px; font-size: 14px; }}
         QSpinBox:focus {{ border-color: {theme.ACCENT}; }}
         QSpinBox::up-button, QSpinBox::down-button {{ width: 0px; height: 0px; }}
     """)
@@ -73,6 +46,8 @@ def _row(layout, *items):
 class TextPanel(QFrame):
     changed = Signal()
     selected = Signal(int)
+    picking = Signal(bool)
+    page_changed = Signal()
 
     def __init__(self):
         super().__init__()
@@ -83,8 +58,19 @@ class TextPanel(QFrame):
         self._loading = False
         self._local = []
         register_noto()
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
+        self.page = None
+        self.recent_colors = []
+        self.canvas_available = False
+        self._escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self._escape.setEnabled(False)
+        self._escape.activated.connect(self._escape_page)
+        self._stack = QVBoxLayout(self)
+        self._stack.setContentsMargins(18, 16, 18, 16)
+        self._stack.setSpacing(0)
+        self._controls = QWidget()
+        self._stack.addWidget(self._controls)
+        layout = QVBoxLayout(self._controls)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
         _row(layout, (label("文字圖層", 16, 600), 1),
              (label("整批共用", 12, 400, theme.TEXT_SECONDARY), 0))
@@ -92,7 +78,7 @@ class TextPanel(QFrame):
         self.switcher.activated.connect(self.select)
         self.new_button = button("新增", "新增文字圖層", self.add)
         self.new_button.setIcon(icon("plus", 16))
-        self.new_button.setStyleSheet(f"QPushButton {{ background: {theme.YELLOW}; }}")
+        self.new_button.setStyleSheet(f"QPushButton {{ background: {theme.BG_BASE}; color: {theme.ACCENT}; }}")
         self.delete_button = button("", "刪除這段文字", self.remove)
         self.delete_button.setIcon(icon("trash", 17))
         self.delete_button.setFixedWidth(36)
@@ -126,7 +112,7 @@ class TextPanel(QFrame):
         self.size_input.valueChanged.connect(self._edit)
         self.color_button = button("", "文字顏色", self._choose_color)
         self.color_button.setFixedHeight(36)
-        self.color_button.setStyleSheet("padding: 0 6px; border-radius: 12px;")
+        self.color_button.setStyleSheet("padding: 0 6px; border-radius: 18px;")
         _row(layout, (label("字級", 13, 600), 0), (self.size_input, 3),
              (label("  顏色", 13, 600), 0), (self.color_button, 4))
 
@@ -139,7 +125,7 @@ class TextPanel(QFrame):
             btn.setCheckable(True)
             btn.setProperty("alignment", key)
             btn.setStyleSheet(f"""
-                QPushButton {{ padding: 0 4px; border-radius: 12px; background: transparent; }}
+                QPushButton {{ padding: 0 4px; border-radius: 18px; background: transparent; }}
                 QPushButton:hover {{ background: {theme.BG_HOVER}; }}
                 QPushButton:checked {{ background: {theme.BG_BASE}; color: {theme.ACCENT}; }}
             """)
@@ -156,6 +142,8 @@ class TextPanel(QFrame):
         self.hint = label("", 12, 400, theme.TEXT_SECONDARY)
         self.hint.setWordWrap(True)
         layout.addWidget(self.hint)
+        for combo, kind in ((self.family, "font"), (self.style, "weight"), (self.switcher, "layer")):
+            combo.requested.connect(lambda field=combo, role=kind: self._open_choices(field, role))
         self.select(0)
 
     @property
@@ -224,13 +212,79 @@ class TextPanel(QFrame):
         self.color_button.setIcon(QIcon(dot))
         self.color_button.setIconSize(QSize(18, 18))
 
+    def _open(self, page):
+        self._controls.hide()
+        self._stack.addWidget(page)
+        self.page = page
+        page.cancelled.connect(self.dismiss)
+        page.show()
+        self._escape.setEnabled(True)
+        self.page_changed.emit()
+
+    def _open_choices(self, combo, kind):
+        if self.page is not None:
+            return
+        page = ChoicePage(combo, kind, self.current)
+        page.chosen.connect(self._choose_item)
+        self._open(page)
+        page.rows[combo.currentIndex()].setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _choose_item(self, index):
+        combo = self.page.source
+        self.dismiss()
+        combo.setCurrentIndex(index)
+        combo.activated.emit(index)
+
     def _choose_color(self):
-        color = QColorDialog.getColor(QColor(self.current.color), self, "文字顏色",
-                                      QColorDialog.ColorDialogOption.DontUseNativeDialog)
-        if color.isValid():
-            self.current.color = color.name()
+        if self.page is not None:
+            return
+        page = ColorPage(self.current.color, self.recent_colors)
+        page.dropper.setEnabled(self.canvas_available)
+        page.dropper.toggled.connect(self.picking.emit)
+        page.preview.connect(self._preview_color)
+        page.accepted.connect(self._commit_color)
+        self._open(page)
+        page.palette_tab.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _preview_color(self, color):
+        self.current.color = color
+        self.changed.emit()
+
+    def sample_color(self, color):
+        if isinstance(self.page, ColorPage) and self.page.dropper.isChecked():
+            self.page.choose(color)
+
+    def _commit_color(self, color):
+        self.page.original = color
+        self.recent_colors = [color] + [c for c in self.recent_colors if c != color][:27]
+        self.dismiss()
+
+    def _escape_page(self):
+        if isinstance(self.page, ColorPage) and self.page.dropper.isChecked():
+            self.page.dropper.setChecked(False)
+        else:
+            self.dismiss()
+
+    def dismiss(self):
+        page = self.page
+        if page is None:
+            return
+        self.page = None
+        self._escape.setEnabled(False)
+        if isinstance(page, ColorPage):
+            page.dropper.setChecked(False)
+            self.current.color = page.original
             self._sync_color()
             self.changed.emit()
+            source = self.color_button
+        else:
+            source = page.source
+        self._stack.removeWidget(page)
+        page.hide()
+        page.deleteLater()
+        self._controls.show()
+        source.setFocus(Qt.FocusReason.OtherFocusReason)
+        self.page_changed.emit()
 
     def _title(self, i):
         content = " ".join(self.layers[i].text.split())
@@ -239,6 +293,7 @@ class TextPanel(QFrame):
     def select(self, index):
         if not 0 <= index < len(self.layers):
             return
+        self.dismiss()
         self.index = index
         self._loading = True
         layer = self.current

@@ -107,6 +107,9 @@ class MainWindow(QMainWindow):
         body.setSpacing(18)
         body.addWidget(self._build_sidebar())
         self._preview = PreviewPane()
+        self._text.picking.connect(self._preview._canvas.set_sampling)
+        self._preview._canvas.sampled.connect(self._text.sample_color)
+        self._text.page_changed.connect(self._on_text_page)
         self._preview._canvas.text_selected.connect(self._select_text)
         self._preview._canvas.text_moved.connect(self._text.move_to)
         self._preview.thumbnail_clicked.connect(self._on_thumbnail_clicked)
@@ -159,7 +162,7 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         menu.addAction("開啟輸出資料夾", self._open_output).setEnabled(bool(self._output_row.text()))
         menu.addAction("關於 xFRAME808", lambda: QMessageBox.about(
-            self, "關於 xFRAME808", "xFRAME808  3.5.0\n\n批次為商品圖片與短片加字、套框。\n影片預覽顯示第一幀，輸出會保留原有音軌。"
+            self, "關於 xFRAME808", "xFRAME808  3.5.1\n\n批次為商品圖片與短片加字、套框。\n影片預覽顯示第一幀，輸出會保留原有音軌。"
         ))
         menu.exec(self._menu_btn.mapToGlobal(self._menu_btn.rect().bottomRight()) - QPoint(menu.sizeHint().width(), 0))
         menu.deleteLater()
@@ -219,7 +222,17 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._build_bottom())
         return side
 
+    def _on_text_page(self):
+        scroll = self._settings_scroll.verticalScrollBar()
+        if self._text.page is not None:
+            self._saved_scroll = scroll.value()
+            scroll.setValue(0)
+        else:
+            scroll.setValue(getattr(self, "_saved_scroll", 0))
+        self._enable_export()
+
     def _switch_tab(self):
+        self._text.dismiss()
         editing = self._text_tab.isChecked()
         self._ratio_section.setVisible(not editing)
         self._layers_section.setVisible(not editing)
@@ -667,7 +680,9 @@ class MainWindow(QMainWindow):
     def _enable_export(self):
         if self._processing:
             return
-        valid = self._preview_valid and bool(self._products) and bool(self._output_row.text())
+        self._text.canvas_available = self._preview_valid
+        valid = (self._preview_valid and bool(self._products) and bool(self._output_row.text())
+                 and self._text.page is None)
         self._action_btn.set_mode(ActionButton.MODE_IDLE, enabled=valid)
 
     def _render_preview(self):

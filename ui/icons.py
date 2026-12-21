@@ -20,6 +20,8 @@ _ICON_PATHS: dict[str, str] = {
     "align-left": '<path d="M4 5h16M4 10h10M4 15h16M4 20h10"/>',
     "align-center": '<path d="M4 5h16M7 10h10M4 15h16M7 20h10"/>',
     "align-right": '<path d="M4 5h16M10 10h10M4 15h16M10 20h10"/>',
+    "dropper": '<path d="M14 5l3.5-3.5a3 3 0 014 4L18 9M12 4l8 8M14 6L4 16l-2 6 6-2L18 10"/>',
+    "swap": '<path d="M4 8h16l-4-4M20 16H4l4 4"/>',
     "plus": '<path d="M12 4v16M4 12h16"/>',
     "more": '<path stroke-width="3.5" d="M5 12h.01M12 12h.01M19 12h.01"/>',
     "export": '<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',
