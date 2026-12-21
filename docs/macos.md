@@ -1,4 +1,4 @@
-# xFRAME808 3.4.0 的 macOS 安裝與發行
+# xFRAME808 3.5.0 的 macOS 安裝與發行
 
 ## 給使用者
 
@@ -18,7 +18,7 @@ python -m unittest discover -s tests -p test_packaging.py
 bash scripts/build_mac.sh local
 ```
 
-可用 `PYTHON` 指定另一個 3.12 直譯器。省略模式仍會使用 `local`，即使電腦已設定發行憑證也不會送件。本機版使用臨時簽章，產生 `dist/local/xFRAME808.app` 和 `dist/local/xFRAME808-3.4.0-arm64-local.dmg`。重建前請先移走舊的測試 App，舊的同名測試 DMG 會在新檔驗證後更新。
+可用 `PYTHON` 指定另一個 3.12 直譯器。省略模式仍會使用 `local`，即使電腦已設定發行憑證也不會送件。本機版使用臨時簽章，產生 `dist/local/xFRAME808.app` 和 `dist/local/xFRAME808-3.5.0-arm64-local.dmg`。重建前請先移走舊的測試 App，舊的同名測試 DMG 會在新檔驗證後更新。
 
 打包程式會收錄整個 `assets` 目錄與 imageio-ffmpeg 的執行檔。請確認 `assets/xframe.icns`、Rubik 字型與授權齊全，且目錄不含私人檔案。腳本會檢查 App 和 FFmpeg 的 arm64 架構及程式碼簽章、執行內附 FFmpeg 的版本指令，並驗證磁碟映像檔的完整性。
 
@@ -31,7 +31,7 @@ export MAC_APP_IDENTITY='Developer ID Application: Example Co (ABCDEFGHIJ)'
 bash scripts/build_mac.sh signed-dmg
 ```
 
-輸出為 `dist/internal/xFRAME808-3.4.0-macOS-arm64-signed.dmg`。此模式會連線取得 Apple 安全時間戳記，簽署 App、FFmpeg 和 DMG，並驗證簽章與映像檔。即使已設定公證資料，也不會送交公證。Gatekeeper 仍可能回報 `Unnotarized Developer ID`。重建前需先移走同名的舊檔。
+輸出為 `dist/internal/xFRAME808-3.5.0-macOS-arm64-signed.dmg`。此模式會連線取得 Apple 安全時間戳記，簽署 App、FFmpeg 和 DMG，並驗證簽章與映像檔。即使已設定公證資料，也不會送交公證。Gatekeeper 仍可能回報 `Unnotarized Developer ID`。重建前需先移走同名的舊檔。
 
 ## 正式簽署及公證
 
@@ -56,7 +56,7 @@ bash scripts/build_mac.sh release-pkg
 
 [PyInstaller](https://pyinstaller.org/en/stable/feature-notes.html#macos-binary-code-signing) 使用指定的身分簽署內嵌程式碼。腳本會檢查 App 與 FFmpeg 的簽署者、Hardened Runtime 及安全時間戳記，並檢查容器簽章。依 [Apple 封裝指引](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)，只提交最外層的 DMG 或 PKG。
 
-腳本要求公證結果為 `Accepted`，再將公證票證附加至安裝包、驗證票證及封裝，並交由 Gatekeeper 評估 App 與安裝包。全部通過才會建立 `dist/release/xFRAME808-3.4.0-arm64.dmg` 或 `dist/release/xFRAME808-3.4.0-arm64.pkg`。缺少憑證、送件遭拒或任何檢查失敗時，流程會中止。已有的同名正式包會保留，重建前須先移走。若 Apple 回傳拒絕結果，可用回應中的送件 ID 查詢原因。
+腳本要求公證結果為 `Accepted`，再將公證票證附加至安裝包、驗證票證及封裝，並交由 Gatekeeper 評估 App 與安裝包。全部通過才會建立 `dist/release/xFRAME808-3.5.0-arm64.dmg` 或 `dist/release/xFRAME808-3.5.0-arm64.pkg`。缺少憑證、送件遭拒或任何檢查失敗時，流程會中止。已有的同名正式包會保留，重建前須先移走。若 Apple 回傳拒絕結果，可用回應中的送件 ID 查詢原因。
 
 ```bash
 xcrun notarytool log '送件 ID' --keychain-profile "$MAC_NOTARY_PROFILE"
@@ -69,6 +69,6 @@ xcrun notarytool log '送件 ID' --keychain-profile "$MAC_NOTARY_PROFILE"
 有本機測試 App 時，以下命令會建立無簽章的測試 PKG，並列出內容供資訊人員核對。此步驟不會安裝或傳送檔案，也不會取得 Gatekeeper 信任。請勿將這份測試包當成正式版本發給同事。
 
 ```sh
-productbuild --component dist/local/xFRAME808.app /Applications dist/local/xFRAME808-3.4.0-arm64-unsigned.pkg
-pkgutil --payload-files dist/local/xFRAME808-3.4.0-arm64-unsigned.pkg
+productbuild --component dist/local/xFRAME808.app /Applications dist/local/xFRAME808-3.5.0-arm64-unsigned.pkg
+pkgutil --payload-files dist/local/xFRAME808-3.5.0-arm64-unsigned.pkg
 ```

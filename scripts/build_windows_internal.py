@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
-VERSION = "3.4.0"
+VERSION = "3.5.0"
 MAIN = "xFRAME808.exe"
 UNINSTALL = "Uninstall-xFRAME808.exe"
 

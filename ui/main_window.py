@@ -6,6 +6,7 @@ from PIL import Image
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QImage, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -25,6 +26,7 @@ from core.compositor import (
     LayerTransform,
     PRESET_ORDER,
     SUPPORTED_EXTENSIONS,
+    apply_text_overlay,
     aspect_ratio_matches,
     build_composite,
     build_layer_preview,
@@ -44,6 +46,8 @@ from ui.widgets import (
     PresetButton,
     TransformPanel,
 )
+from ui.text_panel import TextPanel
+from ui.text_render import render_text
 from ui.worker import CompositeWorker
 
 
@@ -89,6 +93,8 @@ class MainWindow(QMainWindow):
 
         self._source_error = ""
         self._processing = False
+        self._base_preview = None
+        self._text_overlay = None
         self.resize(1192, 794)
         central = QWidget()
         self.setCentralWidget(central)
@@ -101,6 +107,8 @@ class MainWindow(QMainWindow):
         body.setSpacing(18)
         body.addWidget(self._build_sidebar())
         self._preview = PreviewPane()
+        self._preview._canvas.text_selected.connect(self._select_text)
+        self._preview._canvas.text_moved.connect(self._text.move_to)
         self._preview.thumbnail_clicked.connect(self._on_thumbnail_clicked)
         self._preview.product_transform_changed.connect(self._on_product_transform_changed)
         self._preview.apply_product_transform_to_all_requested.connect(
@@ -112,6 +120,10 @@ class MainWindow(QMainWindow):
         self._preview_timer.setSingleShot(True)
         self._preview_timer.setInterval(40)
         self._preview_timer.timeout.connect(self._update_preview)
+        self._text_timer = QTimer(self)
+        self._text_timer.setSingleShot(True)
+        self._text_timer.setInterval(16)
+        self._text_timer.timeout.connect(self._paint_text)
         self._apply_preset_to_preview()
         self._update_state()
 
@@ -147,7 +159,7 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         menu.addAction("開啟輸出資料夾", self._open_output).setEnabled(bool(self._output_row.text()))
         menu.addAction("關於 xFRAME808", lambda: QMessageBox.about(
-            self, "關於 xFRAME808", "xFRAME808  3.4.0\n\n批次為商品圖片與短片套框。\n影片預覽顯示第一幀，輸出會保留原有音軌。"
+            self, "關於 xFRAME808", "xFRAME808  3.5.0\n\n批次為商品圖片與短片加字、套框。\n影片預覽顯示第一幀，輸出會保留原有音軌。"
         ))
         menu.exec(self._menu_btn.mapToGlobal(self._menu_btn.rect().bottomRight()) - QPoint(menu.sizeHint().width(), 0))
         menu.deleteLater()
@@ -163,7 +175,28 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(side)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(14)
+        tabs = QFrame()
+        tabs.setStyleSheet(f"QFrame {{ background: {theme.BG_PANEL}; border-radius: 22px; }}")
+        tab_row = QHBoxLayout(tabs)
+        tab_row.setContentsMargins(4, 4, 4, 4)
+        self._tab_group = QButtonGroup(self)
+        self._media_tab = button("素材", "商品、圖層與輸出比例", self._switch_tab)
+        self._text_tab = button("文字", "輸入文字與調整字型", self._switch_tab)
+        for btn, glyph in ((self._media_tab, "layers"), (self._text_tab, "type")):
+            self._tab_group.addButton(btn)
+            btn.setCheckable(True)
+            btn.setIcon(icon(glyph, 17))
+            btn.setFixedHeight(36)
+            btn.setStyleSheet(f"""
+                QPushButton {{ background: transparent; font-weight: 600; font-size: 14px; }}
+                QPushButton:hover {{ background: {theme.BG_HOVER}; }}
+                QPushButton:checked {{ background: {theme.BG_BASE}; color: {theme.ACCENT}; }}
+            """)
+            tab_row.addWidget(btn, 1)
+        self._media_tab.setChecked(True)
+        layout.addWidget(tabs)
         scroll = QScrollArea()
+        self._settings_scroll = scroll
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -171,13 +204,73 @@ class MainWindow(QMainWindow):
         settings = QVBoxLayout(content)
         settings.setContentsMargins(0, 0, 0, 0)
         settings.setSpacing(14)
-        settings.addWidget(self._build_ratio_section())
-        settings.addWidget(self._build_layers_section())
+        self._ratio_section = self._build_ratio_section()
+        self._layers_section = self._build_layers_section()
+        settings.addWidget(self._ratio_section)
+        settings.addWidget(self._layers_section)
+        self._text = TextPanel()
+        self._text.hide()
+        self._text.changed.connect(self._edit_text)
+        self._text.selected.connect(self._show_selection)
+        settings.addWidget(self._text)
         settings.addStretch(1)
         scroll.setWidget(content)
         layout.addWidget(scroll, 1)
         layout.addWidget(self._build_bottom())
         return side
+
+    def _switch_tab(self):
+        editing = self._text_tab.isChecked()
+        self._ratio_section.setVisible(not editing)
+        self._layers_section.setVisible(not editing)
+        self._text.setVisible(editing)
+        self._settings_scroll.verticalScrollBar().setValue(0)
+        self._show_selection()
+        if editing:
+            self._text.editor.setFocus()
+
+    def _select_text(self, index):
+        self._text_tab.setChecked(True)
+        self._switch_tab()
+        if index != self._text.index:
+            self._text.select(index)
+
+    def _show_selection(self):
+        canvas = self._preview._canvas
+        canvas.set_text_boxes(canvas.text_boxes, self._text.index if self._text_tab.isChecked() else -1)
+        self._text.sync_geometry(canvas.text_boxes)
+
+    def _edit_text(self):
+        self._status_pill_label.clear()
+        count = sum(bool(layer.text.strip()) for layer in self._text.layers)
+        self._text_tab.setText(f"文字  {count}" if count else "文字")
+        if len(self._preview._canvas.text_boxes) > len(self._text.layers):
+            # Never leave removed text available for hit testing, even for one frame.
+            self._text_timer.stop()
+            self._paint_text()
+        elif not self._text_timer.isActive():
+            self._text_timer.start()
+
+    def _paint_text(self):
+        # Keep typing and dragging independent of image I/O and video decoding.
+        if self._base_preview is None or not self._has_selected_layers():
+            self._update_preview()
+            return
+        try:
+            self._compose_text()
+        except Exception as exc:
+            self._preview_valid = False
+            self._preview.set_status(f"無法預覽文字\n{exc}", error=True)
+        self._enable_export()
+
+    def _compose_text(self):
+        overlay, boxes = render_text(self._text.layers, self._base_preview.size)
+        image = apply_text_overlay(self._base_preview, overlay)
+        self._text_overlay = overlay
+        self._preview.set_pixmap(pil_to_qpixmap(image))
+        self._preview._canvas.set_text_boxes(boxes, self._text.index if self._text_tab.isChecked() else -1)
+        self._text.sync_geometry(boxes)
+        self._preview_valid = True
 
     @staticmethod
     def _card(title):
@@ -274,6 +367,7 @@ class MainWindow(QMainWindow):
     def _apply_preset_to_preview(self) -> None:
         preset = get_layout_preset(self._current_preset_id)
         self._preview.set_preset(self._current_preset_id, preset.canvas_size)
+        self._text.set_canvas_size(preset.canvas_size)
 
     def _current_product_transform(self) -> LayerTransform:
         if self._current_product_path is None:
@@ -281,7 +375,9 @@ class MainWindow(QMainWindow):
         return self._product_transforms.get(str(self._current_product_path), IDENTITY_TRANSFORM)
 
     def _has_selected_layers(self) -> bool:
-        return bool(self._bg_row.text() or self._fg_row.text())
+        return bool(self._bg_row.text() or self._fg_row.text() or any(
+            layer.text.strip() for layer in self._text.layers
+        ))
 
     def _layer_row(self, layer_key: str) -> PathRow:
         return self._bg_row if layer_key == "background" else self._fg_row
@@ -401,6 +497,7 @@ class MainWindow(QMainWindow):
                 foreground_path=fg,
                 background_crop_box=bg_crop,
                 foreground_crop_box=fg_crop,
+                allow_empty=True,
             )
             self._layer_cache_key = key
         assert self._layer_cache is not None
@@ -408,7 +505,7 @@ class MainWindow(QMainWindow):
 
     def _validate_layers(self) -> str | None:
         if not self._has_selected_layers():
-            return "請至少選擇前景套框或後景底圖。"
+            return "請加入文字、前景套框或後景底圖。"
         try:
             self._get_loaded_layers()
         except Exception as exc:
@@ -563,7 +660,11 @@ class MainWindow(QMainWindow):
         self._update_preview()
 
     def _update_preview(self):
+        self._text_timer.stop()
         self._render_preview()
+        self._enable_export()
+
+    def _enable_export(self):
         if self._processing:
             return
         valid = self._preview_valid and bool(self._products) and bool(self._output_row.text())
@@ -571,6 +672,7 @@ class MainWindow(QMainWindow):
 
     def _render_preview(self):
         self._preview_valid = False
+        self._base_preview = self._text_overlay = None
         if self._source_error:
             self._preview.set_status(self._source_error, error=True)
             return
@@ -579,11 +681,13 @@ class MainWindow(QMainWindow):
             return
         if not self._has_selected_layers():
             self._preview.set_status(
-                "請加入前景套框或後景底圖" if self._products else "選擇前景套框或後景底圖，即可開始預覽"
+                "請加入文字、前景套框或後景底圖" if self._products else "加入文字或圖層，即可開始預覽"
             )
             return
         try:
             background, foreground = self._get_loaded_layers()
+            if background is None and foreground is None:
+                background = Image.new("RGBA", get_layout_preset(self._current_preset_id).canvas_size)
             args = dict(background=background, foreground=foreground,
                         background_transform=self._bg_transform, foreground_transform=self._fg_transform)
             if self._current_product_path:
@@ -591,8 +695,8 @@ class MainWindow(QMainWindow):
                                         product_transform=self._current_product_transform(), **args)
             else:
                 image = build_layer_preview(self._current_preset_id, **args)
-            self._preview.set_pixmap(pil_to_qpixmap(image))
-            self._preview_valid = True
+            self._base_preview = image
+            self._compose_text()
         except Exception as exc:
             self._preview.set_status(f"無法預覽\n{exc}", error=True)
 
@@ -609,8 +713,8 @@ class MainWindow(QMainWindow):
             return
 
         bg, bg_crop, fg, fg_crop = self._selected_layer_specs()
-        if bg is None and fg is None:
-            QMessageBox.warning(self, "警告", "請至少選擇前景套框或後景底圖。")
+        if not self._has_selected_layers():
+            QMessageBox.warning(self, "警告", "請加入文字、前景套框或後景底圖。")
             return
 
         input_source = Path(self._input_row.text())
@@ -629,7 +733,10 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "警告", layer_error)
             return
 
-        self._status_pill_label.clear()
+        # Include the last keystroke even if the preview timer has not fired yet.
+        self._update_state()
+        if not self._preview_valid:
+            return
         self._set_processing(True, len(products))
 
         product_transforms_by_path: dict[Path, LayerTransform] = {
@@ -646,6 +753,7 @@ class MainWindow(QMainWindow):
             background_transform=self._bg_transform,
             foreground_transform=self._fg_transform,
             product_transforms=product_transforms_by_path,
+            text_overlay=self._text_overlay,
         )
         self._worker.progress.connect(self._on_progress)
         self._worker.frame_progress.connect(self._on_frame_progress)
@@ -659,6 +767,7 @@ class MainWindow(QMainWindow):
         for control in (self._bg_row, self._fg_row, self._input_row, self._output_row,
                         self._bg_transform_panel, self._fg_transform_panel,
                         self._preview.product_panel(), self._preview._thumbnails,
+                        self._text, self._text_tab, self._media_tab, self._preview._canvas,
                         self._add_btn, self._menu_btn, *self._preset_button_refs.values()):
             control.setEnabled(not running)
         self._progress_box.setVisible(running)

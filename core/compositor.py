@@ -228,6 +228,19 @@ def flatten_on_white(image: Image.Image) -> Image.Image:
     return Image.alpha_composite(white_background, rgba)
 
 
+def apply_text_overlay(image: Image.Image, text_overlay: Image.Image | None = None) -> Image.Image:
+    """Place the rendered text on the finished canvas, preserving the cached base."""
+    if text_overlay is None:
+        return image
+    if text_overlay.mode != "RGBA" or text_overlay.size != image.size:
+        raise ValueError("文字圖層必須是與輸出畫布同尺寸的 RGBA 圖片。")
+    if image.mode == "RGB":
+        result = image.copy()
+        result.paste(text_overlay, mask=text_overlay)
+        return result
+    return Image.alpha_composite(image, text_overlay)
+
+
 def load_layer(
     path: Path | None,
     preset_id: str,
@@ -252,9 +265,11 @@ def load_layers(
     foreground_path: Path | None = None,
     background_crop_box: CropBox | None = None,
     foreground_crop_box: CropBox | None = None,
+    *,
+    allow_empty: bool = False,
 ) -> tuple[Image.Image | None, Image.Image | None]:
-    if background_path is None and foreground_path is None:
-        raise ValueError("請至少選擇前景套框或後景底圖。")
+    if not allow_empty and background_path is None and foreground_path is None:
+        raise ValueError("請加入前景套框、後景底圖或文字。")
 
     background = load_layer(background_path, preset_id, "後景底圖", crop_box=background_crop_box)
     foreground = load_layer(foreground_path, preset_id, "前景套框", crop_box=foreground_crop_box)
@@ -320,11 +335,12 @@ def build_composite_frame(
     background_transform: LayerTransform = IDENTITY_TRANSFORM,
     foreground_transform: LayerTransform = IDENTITY_TRANSFORM,
     product_transform: LayerTransform = IDENTITY_TRANSFORM,
+    text_overlay: Image.Image | None = None,
 ) -> Image.Image:
     preset = get_layout_preset(preset_id)
 
-    if background is None and foreground is None:
-        raise ValueError("請至少選擇前景套框或後景底圖。")
+    if background is None and foreground is None and text_overlay is None:
+        raise ValueError("請加入前景套框、後景底圖或文字。")
 
     if background is not None and background.size != preset.canvas_size:
         raise ValueError("後景底圖尺寸未正規化到目前輸出比例。")
@@ -345,7 +361,7 @@ def build_composite_frame(
     if foreground is not None:
         fg_staged = _apply_layer_transform(foreground, preset.canvas_size, foreground_transform)
         result = Image.alpha_composite(result, fg_staged)
-    return flatten_on_white(result)
+    return apply_text_overlay(flatten_on_white(result), text_overlay)
 
 
 def build_composite(
@@ -357,6 +373,7 @@ def build_composite(
     background_transform: LayerTransform = IDENTITY_TRANSFORM,
     foreground_transform: LayerTransform = IDENTITY_TRANSFORM,
     product_transform: LayerTransform = IDENTITY_TRANSFORM,
+    text_overlay: Image.Image | None = None,
 ) -> Image.Image:
     product_image = _open_product_image(product_path)
     return build_composite_frame(
@@ -367,6 +384,7 @@ def build_composite(
         background_transform=background_transform,
         foreground_transform=foreground_transform,
         product_transform=product_transform,
+        text_overlay=text_overlay,
     )
 
 
@@ -377,10 +395,11 @@ def build_layer_preview(
     *,
     background_transform: LayerTransform = IDENTITY_TRANSFORM,
     foreground_transform: LayerTransform = IDENTITY_TRANSFORM,
+    text_overlay: Image.Image | None = None,
 ) -> Image.Image:
     preset = get_layout_preset(preset_id)
-    if background is None and foreground is None:
-        raise ValueError("請至少選擇前景套框或後景底圖。")
+    if background is None and foreground is None and text_overlay is None:
+        raise ValueError("請加入前景套框、後景底圖或文字。")
 
     if background is not None:
         bg_staged = _apply_layer_transform(background, preset.canvas_size, background_transform)
@@ -390,7 +409,7 @@ def build_layer_preview(
     if foreground is not None:
         fg_staged = _apply_layer_transform(foreground, preset.canvas_size, foreground_transform)
         canvas = Image.alpha_composite(canvas, fg_staged)
-    return flatten_on_white(canvas)
+    return apply_text_overlay(flatten_on_white(canvas), text_overlay)
 
 
 def list_products(input_dir: Path) -> list[Path]:
@@ -422,6 +441,7 @@ def _process_video_product(
     product_transform: LayerTransform,
     frame_progress: FrameProgressCallback | None,
     cancel_check: CancelCheckCallback | None,
+    text_overlay: Image.Image | None,
 ) -> bool:
     """Composite each frame of product_path onto bg/fg and encode to out_path,
     preserving the original audio. Returns False if cancelled, True on success."""
@@ -445,6 +465,7 @@ def _process_video_product(
                     background_transform=background_transform,
                     foreground_transform=foreground_transform,
                     product_transform=product_transform,
+                    text_overlay=text_overlay,
                 )
                 writer.write(composite)
                 if frame_progress is not None:
@@ -487,6 +508,7 @@ def batch_composite(
     background_transform: LayerTransform = IDENTITY_TRANSFORM,
     foreground_transform: LayerTransform = IDENTITY_TRANSFORM,
     product_transforms: dict[Path, LayerTransform] | None = None,
+    text_overlay: Image.Image | None = None,
     frame_progress: FrameProgressCallback | None = None,
     cancel_check: CancelCheckCallback | None = None,
 ):
@@ -494,7 +516,8 @@ def batch_composite(
 
     `product_transforms` maps product Path → per-product `LayerTransform`.
     Products not in the dict use `IDENTITY_TRANSFORM`. Layer transforms apply
-    uniformly to every product.
+    uniformly to every product. The rendered RGBA text overlay stays in canvas
+    coordinates above the transformed layers, including on every video frame.
 
     For video products, per-frame progress can be observed via the optional
     `frame_progress` callback, and mid-video cancellation via `cancel_check`."""
@@ -504,6 +527,7 @@ def batch_composite(
         foreground_path,
         background_crop_box=background_crop_box,
         foreground_crop_box=foreground_crop_box,
+        allow_empty=text_overlay is not None,
     )
     products = list_products_from_source(input_dir)
     total = len(products)
@@ -527,6 +551,7 @@ def batch_composite(
                     product_transform,
                     frame_progress,
                     cancel_check,
+                    text_overlay,
                 )
                 if not completed:
                     return
@@ -539,6 +564,7 @@ def batch_composite(
                     background_transform=background_transform,
                     foreground_transform=foreground_transform,
                     product_transform=product_transform,
+                    text_overlay=text_overlay,
                 )
                 result.save(out)
                 completed = True

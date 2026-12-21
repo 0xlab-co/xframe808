@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QRectF, QSizeF, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
+from PySide6.QtCore import Qt, QPointF, QRectF, QSizeF, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from core.compositor import IDENTITY_TRANSFORM, LayerTransform
@@ -45,8 +45,15 @@ def _draw_photos(painter: QPainter, area: QRectF) -> None:
 
 
 class _Canvas(QWidget):
+    text_selected = Signal(int)
+    text_moved = Signal(float, float)
+
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.text_boxes = []
+        self._selected = -1
+        self._drag_offset = None
+        self.setMouseTracking(True)
         self._pixmap: QPixmap | None = None
         self._aspect_ratio = (1, 1)
         self.setMinimumSize(160, 68)
@@ -67,6 +74,7 @@ class _Canvas(QWidget):
 
     def set_status(self, message: str, *, error: bool = False) -> None:
         self._pixmap = None
+        self.set_text_boxes([], -1)
         self._status = message
         self._status_error = error
         self.setAccessibleDescription(message)
@@ -78,6 +86,71 @@ class _Canvas(QWidget):
         fitted = QRectF(0, 0, size.width(), size.height())
         fitted.moveCenter(QRectF(self.rect()).center())
         return fitted
+
+    def set_text_boxes(self, boxes, index):
+        self.text_boxes = boxes
+        self._selected = index
+        if not boxes:
+            self._drag_offset = None
+            self.unsetCursor()
+        self.update()
+
+    def _to_canvas(self, pos):
+        fit = self._fit_rect()
+        return QPointF((pos.x()-fit.left()) * self._aspect_ratio[0] / fit.width(),
+                       (pos.y()-fit.top()) * self._aspect_ratio[1] / fit.height())
+
+    def _hit(self, pos):
+        if not self.text_boxes or not self._fit_rect().contains(pos):
+            return -1
+        point = self._to_canvas(pos)
+        for i in reversed(range(len(self.text_boxes))):
+            box = self.text_boxes[i]
+            if not box.isEmpty() and box.adjusted(-4, -4, 4, 4).contains(point):
+                return i
+        return -1
+
+    def mousePressEvent(self, event):
+        i = self._hit(event.position())
+        if event.button() == Qt.MouseButton.LeftButton and i >= 0:
+            self._drag_offset = self._to_canvas(event.position()) - self.text_boxes[i].topLeft()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            self.text_selected.emit(i)
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
+            pos = self._to_canvas(event.position()) - self._drag_offset
+            self.text_moved.emit(pos.x(), pos.y())
+        else:
+            cursor = Qt.CursorShape.OpenHandCursor if self._hit(event.position()) >= 0 else Qt.CursorShape.ArrowCursor
+            self.setCursor(cursor)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._drag_offset is not None:
+            self._drag_offset = None
+            self.unsetCursor()
+            return
+        super().mouseReleaseEvent(event)
+
+    def _draw_selection(self, painter):
+        if not 0 <= self._selected < len(self.text_boxes):
+            return
+        box = self.text_boxes[self._selected]
+        if box.isEmpty():
+            return
+        fit = self._fit_rect()
+        scale = fit.width() / self._aspect_ratio[0]
+        rect = QRectF(fit.x()+box.x()*scale, fit.y()+box.y()*scale,
+                      box.width()*scale, box.height()*scale).adjusted(-3, -3, 3, 3)
+        painter.save()
+        painter.setClipRect(fit.adjusted(-3, -3, 3, 3))
+        painter.setPen(QPen(QColor("#bbffffff"), 3))
+        painter.drawRoundedRect(rect, 3, 3)
+        painter.setPen(QPen(QColor(theme.ACCENT), 1.3))
+        painter.drawRoundedRect(rect, 3, 3)
+        painter.restore()
 
     def _draw_status(self, painter: QPainter) -> None:
         # Status messages have the entire pane, even for a very narrow portrait canvas.
@@ -111,6 +184,7 @@ class _Canvas(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         if self._pixmap is not None and not self._pixmap.isNull():
             painter.drawPixmap(self._fit_rect(), self._pixmap, QRectF(self._pixmap.rect()))
+            self._draw_selection(painter)
         elif self._status:
             self._draw_status(painter)
         painter.end()

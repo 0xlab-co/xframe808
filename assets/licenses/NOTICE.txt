@@ -1,4 +1,4 @@
-xFRAME808 3.4.0
+xFRAME808 3.5.0
 This application uses the following third-party components.
 
 Python 3.12 — https://www.python.org/ (Python.txt)
@@ -12,3 +12,6 @@ and license, run the binary with -version and -L. https://ffmpeg.org/
 Rubik Latin, subset of letters and digits converted from the variable
 Google Fonts WOFF2 into TrueType. Source https://fonts.google.com/specimen/Rubik
 Copyright 2015 The Rubik Project Authors. See ../Rubik-OFL.txt.
+Noto Sans TC 2.004-H2 variable TrueType from Google Fonts.
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+SIL Open Font License 1.1. See ../fonts/OFL.txt and ../fonts/README.md.

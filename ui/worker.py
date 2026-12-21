@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PIL import Image
 from PySide6.QtCore import QThread, Signal
 
 from core.compositor import (
@@ -32,6 +33,7 @@ class CompositeWorker(QThread):
         background_transform: LayerTransform = IDENTITY_TRANSFORM,
         foreground_transform: LayerTransform = IDENTITY_TRANSFORM,
         product_transforms: dict[Path, LayerTransform] | None = None,
+        text_overlay: Image.Image | None = None,
     ):
         super().__init__()
         self.preset_id = preset_id
@@ -44,6 +46,7 @@ class CompositeWorker(QThread):
         self.background_transform = background_transform
         self.foreground_transform = foreground_transform
         self.product_transforms = product_transforms or {}
+        self.text_overlay = text_overlay
         self._cancelled = False
 
     def run(self):
@@ -65,6 +68,7 @@ class CompositeWorker(QThread):
                 background_transform=self.background_transform,
                 foreground_transform=self.foreground_transform,
                 product_transforms=self.product_transforms,
+                text_overlay=self.text_overlay,
                 frame_progress=on_frame,
                 cancel_check=is_cancelled,
             ):

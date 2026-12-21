@@ -20,7 +20,7 @@ class PackagingTests(unittest.TestCase):
         self.assertIsNone(settings.app_identity)
         self.assertIsNone(settings.installer_identity)
         self.assertIsNone(settings.profile)
-        self.assertEqual(settings.output, Path("local/xFRAME808-3.4.0-arm64-local.dmg"))
+        self.assertEqual(settings.output, Path("local/xFRAME808-3.5.0-arm64-local.dmg"))
 
     def test_release_modes_require_explicit_consistent_credentials(self):
         for mode in ("release-dmg", "release-pkg"):
@@ -34,10 +34,10 @@ class PackagingTests(unittest.TestCase):
 
     def test_dmg_does_not_need_an_installer_certificate(self):
         dmg = mac.settings(["release-dmg"], {**ENV, "MAC_INSTALLER_IDENTITY": ""})
-        self.assertEqual(dmg.output, Path("release/xFRAME808-3.4.0-arm64.dmg"))
+        self.assertEqual(dmg.output, Path("release/xFRAME808-3.5.0-arm64.dmg"))
         self.assertIsNone(dmg.installer_identity)
         pkg = mac.settings(["release-pkg"], ENV)
-        self.assertEqual(pkg.output, Path("release/xFRAME808-3.4.0-arm64.pkg"))
+        self.assertEqual(pkg.output, Path("release/xFRAME808-3.5.0-arm64.pkg"))
         self.assertEqual(pkg.installer_identity, INSTALLER)
 
     def test_only_an_accepted_apple_response_passes(self):
@@ -55,10 +55,19 @@ class PackagingTests(unittest.TestCase):
             bundled = Path(tmp) / "app/Contents/Resources/assets"
             originals.mkdir()
             bundled.mkdir(parents=True)
-            for name in ("Rubik-Latin.ttf", "Rubik-OFL.txt", "xframe.icns", "xframe.png", "xframe.svg"):
+            for name in ("fonts/NotoSansTC-Variable.ttf", "fonts/OFL.txt", "Rubik-Latin.ttf", "Rubik-OFL.txt", "xframe.icns", "xframe.png", "xframe.svg"):
+                (originals / name).parent.mkdir(exist_ok=True)
+                (bundled / name).parent.mkdir(exist_ok=True)
                 (originals / name).write_bytes(b"current")
                 (bundled / name).write_bytes(b"current")
             mac.check_assets(originals, bundled)
+            for name in ("fonts/NotoSansTC-Variable.ttf", "fonts/OFL.txt"):
+                (originals / name).unlink()
+                (bundled / name).unlink()
+                with self.assertRaises(ValueError):
+                    mac.check_assets(originals, bundled)
+                (originals / name).write_bytes(b"current")
+                (bundled / name).write_bytes(b"current")
             (bundled / "xframe.svg").write_bytes(b"old")
             with self.assertRaises(ValueError):
                 mac.check_assets(originals, bundled)
@@ -129,4 +138,4 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(result.app_identity, APP)
             self.assertIsNone(result.installer_identity)
             self.assertIsNone(result.profile)
-            self.assertEqual(result.output, Path("internal/xFRAME808-3.4.0-macOS-arm64-signed.dmg"))
+            self.assertEqual(result.output, Path("internal/xFRAME808-3.5.0-macOS-arm64-signed.dmg"))
