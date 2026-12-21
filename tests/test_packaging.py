@@ -118,3 +118,15 @@ class PackagingTests(unittest.TestCase):
                 with mac.staged_package(root, target) as staged:
                     staged.write_bytes(b"overwritten")
             self.assertEqual(target.read_bytes(), b"ready")
+
+    def test_signed_internal_build_does_not_notarize_or_produce_an_unsigned_fallback(self):
+        with self.assertRaisesRegex(ValueError, "MAC_APP_IDENTITY"):
+            mac.settings(["signed-dmg"], {})
+        with self.assertRaisesRegex(ValueError, "MAC_APP_IDENTITY"):
+            mac.settings(["signed-dmg"], {"MAC_APP_IDENTITY": INSTALLER})
+        for env in (ENV, {"MAC_APP_IDENTITY": APP}):
+            result = mac.settings(["signed-dmg"], env)
+            self.assertEqual(result.app_identity, APP)
+            self.assertIsNone(result.installer_identity)
+            self.assertIsNone(result.profile)
+            self.assertEqual(result.output, Path("internal/xFRAME808-3.4.0-macOS-arm64-signed.dmg"))

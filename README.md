@@ -4,9 +4,9 @@
 
 ## 安裝
 
-- Apple Silicon Mac 需 macOS 13 或更新版本。正式 DMG 可將圖示拖到「應用程式」。若由資訊部門部署，可另外產生正式 PKG。檔名含 `-local` 的 DMG 是建置電腦的測試版，未經 Apple 公證，請勿當成正式安裝檔分發。詳見 [Mac 安裝與發行](docs/macos.md)。
-- Windows 10／11 x64 保留 Setup 與免安裝版建置。使用免安裝版時需解壓整個資料夾並保留與程式同層的 `_internal`。這次只在 macOS 驗收。
-- Windows 與 macOS 各有獨立的建置流程。不要停用系統安全檢查。
+- Apple 晶片的 Mac 需 macOS 13 或更新版本。內部版 DMG 已用 Developer ID 簽署，未經 Apple 公證，首次開啟可能被擋下。詳見 [Mac 安裝與發行](docs/macos.md)。
+- Windows 10 1809 以上或 Windows 11 x64 可選繁中安裝版或免安裝版。安裝版只在目前帳號建立「xFRAME808 內部版」。免安裝版請解壓整個資料夾。兩者皆未加上 Windows 程式碼簽章。
+- 詳見[內部版安裝說明](docs/internal-install.md)。本次在 Apple 晶片 Mac 和 Wine 的 Windows 相容環境驗證，尚未在 Windows 實機驗收。
 
 ## 第一次套框
 
@@ -37,7 +37,16 @@ python -m unittest discover -s tests
 python main.py
 ```
 
-macOS 建置、正式簽署和公證請參考 [docs/macos.md](docs/macos.md)。Windows 請先安裝 PyInstaller 6.22.3，再執行 `scripts\build_win.bat`。需要 Setup 時另以 Inno Setup 6 編譯 `scripts\installer.iss`。CI 的 Mac 作業只提供暫存測試成品。
+macOS 建置、簽署和公證請參考 [docs/macos.md](docs/macos.md)。在 Windows x64 的 PowerShell 內啟用上述環境並安裝 NSIS 3 Unicode 版。將 makensis 加入 PATH，或用 `--makensis` 指定完整路徑。從專案根目錄執行下列指令即可重建內部版。
+
+```powershell
+python -m pip install pyinstaller==6.22.3
+.\scripts\build_win.bat
+python scripts/build_windows_internal.py --stage dist/xFRAME808 --output dist/xFRAME808-3.4.0-Windows-x64-Setup.exe
+Compress-Archive -Path dist/xFRAME808 -DestinationPath dist/xFRAME808-3.4.0-Windows-x64-Portable.zip
+```
+
+建置前請確認輸出資料夾沒有額外檔案。NSIS 依照安裝清單逐一移除檔案，保留使用者另加的檔案。既有的 GitHub Actions 發行流程仍使用 Inno Setup 6，Mac 作業只產生本機測試用的 DMG。
 
 ## 介面與授權
 

@@ -1,4 +1,4 @@
-"""Build Apple Silicon test apps locally or explicitly request a notarized release."""
+"""Build local, Developer ID signed internal, or explicitly notarized macOS packages."""
 
 import argparse
 from collections.abc import Iterator, Mapping
@@ -31,7 +31,7 @@ class Settings:
 def settings(args: list[str], env: Mapping[str, str]) -> Settings:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", nargs="?", default="local",
-                        choices=("local", "release-dmg", "release-pkg"))
+                        choices=("local", "signed-dmg", "release-dmg", "release-pkg"))
     mode = parser.parse_args(args).mode
     stem = f"{NAME}-{VERSION}-arm64"
     if mode == "local":
@@ -42,6 +42,8 @@ def settings(args: list[str], env: Mapping[str, str]) -> Settings:
     profile = env.get("MAC_NOTARY_PROFILE", "").strip()
     if not re.fullmatch(r"Developer ID Application: .+ \([A-Z0-9]{10}\)", app):
         raise ValueError("Set MAC_APP_IDENTITY to the full Developer ID Application name.")
+    if mode == "signed-dmg":
+        return Settings(Path("internal") / f"{NAME}-{VERSION}-macOS-arm64-signed.dmg", app)
     if installer is not None and not (
         re.fullmatch(r"Developer ID Installer: .+ \([A-Z0-9]{10}\)", installer)
         and installer.endswith(app[-12:])
@@ -225,8 +227,10 @@ def main() -> None:
             destination.parent.mkdir(parents=True, exist_ok=True)
             app.rename(destination)
             print(f"Local test only (ad-hoc, not notarized): {destination}")
-        else:
+        elif config.profile is not None:
             notarize(app, package, config)
+        else:
+            print("Developer ID signed for internal use only. Not submitted for notarization.")
     print(f"Package: {target}")
 
 
