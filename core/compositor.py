@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from collections import deque
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Callable
 
 from PIL import Image
@@ -431,9 +432,9 @@ def _process_video_product(
     fps = meta.fps if meta.fps > 0 else 30.0
     total_frames = meta.frame_count
 
-    temp_silent = out_path.with_name(f"{out_path.stem}.silent{out_path.suffix}")
     cancelled = False
-    try:
+    with TemporaryDirectory(prefix=".xframe-", dir=out_path.parent) as temp:
+        temp_silent = Path(temp) / f"silent{out_path.suffix}"
         with video.open_writer(temp_silent, fps=fps, size=preset.canvas_size) as writer:
             for idx, frame in enumerate(video.iter_frames(product_path)):
                 composite = build_composite_frame(
@@ -457,12 +458,21 @@ def _process_video_product(
 
         video.mux_audio(temp_silent, product_path, out_path)
         return True
-    finally:
-        if temp_silent.exists():
-            try:
-                temp_silent.unlink()
-            except OSError:
-                pass
+
+
+def _reserve_output(output_dir: Path, product: Path) -> Path:
+    """Reserve a fresh output, including when two running batches share a folder."""
+    extension = product.suffix.lower() if is_video_file(product) else ".png"
+    index = 1
+    while True:
+        number = "" if index == 1 else f"_{index}"
+        path = output_dir / f"{product.stem}{OUTPUT_SUFFIX}{number}{extension}"
+        try:
+            path.touch(exist_ok=False)
+        except FileExistsError:
+            index += 1
+        else:
+            return path
 
 
 def batch_composite(
@@ -502,34 +512,39 @@ def batch_composite(
 
     for i, product_path in enumerate(products):
         product_transform = product_transforms.get(product_path, IDENTITY_TRANSFORM)
-        if is_video_file(product_path):
-            out = output_dir / f"{product_path.stem}{OUTPUT_SUFFIX}{product_path.suffix.lower()}"
-            completed = _process_video_product(
-                product_path,
-                out,
-                preset_id,
-                background,
-                foreground,
-                background_transform,
-                foreground_transform,
-                product_transform,
-                frame_progress,
-                cancel_check,
-            )
+        out = _reserve_output(output_dir, product_path)
+        completed = False
+        try:
+            if is_video_file(product_path):
+                completed = _process_video_product(
+                    product_path,
+                    out,
+                    preset_id,
+                    background,
+                    foreground,
+                    background_transform,
+                    foreground_transform,
+                    product_transform,
+                    frame_progress,
+                    cancel_check,
+                )
+                if not completed:
+                    return
+            else:
+                result = build_composite(
+                    preset_id,
+                    product_path,
+                    background=background,
+                    foreground=foreground,
+                    background_transform=background_transform,
+                    foreground_transform=foreground_transform,
+                    product_transform=product_transform,
+                )
+                result.save(out)
+                completed = True
+        finally:
             if not completed:
-                return
-        else:
-            out = output_dir / f"{product_path.stem}{OUTPUT_SUFFIX}.png"
-            result = build_composite(
-                preset_id,
-                product_path,
-                background=background,
-                foreground=foreground,
-                background_transform=background_transform,
-                foreground_transform=foreground_transform,
-                product_transform=product_transform,
-            )
-            result.save(out)
+                out.unlink(missing_ok=True)
         yield i + 1, total, out
         if cancel_check is not None and cancel_check():
             return

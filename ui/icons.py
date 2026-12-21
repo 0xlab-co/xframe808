@@ -15,6 +15,15 @@ from PySide6.QtSvg import QSvgRenderer
 # Raw inner markup (viewBox 0 0 24 24). We wrap with the right stroke color
 # per request so tint can follow theme state.
 _ICON_PATHS: dict[str, str] = {
+    "plus": '<path d="M12 4v16M4 12h16"/>',
+    "more": '<path stroke-width="3.5" d="M5 12h.01M12 12h.01M19 12h.01"/>',
+    "export": '<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',
+    "front": '<rect x="3" y="3" width="14" height="14" rx="3"/><path d="M8 20h10a2 2 0 0 0 2-2V8"/>',
+    "1:1": '<rect x="4" y="4" width="16" height="16" rx="2.5"/>',
+    "9:16": '<rect x="7" y="3" width="10" height="18" rx="2.5"/>',
+    "16:9": '<rect x="3" y="7" width="18" height="10" rx="2.5"/>',
+    "3:4": '<rect x="5.3" y="3" width="13.4" height="18" rx="2.5"/>',
+
     "image": (
         '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>'
         '<circle cx="8.5" cy="8.5" r="1.5"/>'
@@ -125,8 +134,9 @@ def make_pixmap(name: str, size: int, color: str, device_pixel_ratio: float = 2.
     renderer = QSvgRenderer(QByteArray(_svg_document(name, color)))
     # Scale content rect per-icon so visual weight stays uniform across icons.
     scale = _ICON_SCALE.get(name, 1.0)
-    content = physical * scale
-    margin = (physical - content) / 2.0
+    # QPainter on a high-DPI QPixmap already transforms logical coordinates.
+    content = size * scale
+    margin = (size - content) / 2.0
 
     painter = QPainter(px)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)

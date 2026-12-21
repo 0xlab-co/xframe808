@@ -36,7 +36,7 @@ class CropCanvas(QWidget):
         self._aspect_ratio = aspect_ratio
         self._active_mode: str | None = None
         self._move_offset = QPointF()
-        self.setMinimumSize(440, 440)
+        self.setMinimumSize(360, 300)
         self.setMouseTracking(True)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
 
@@ -78,11 +78,13 @@ class CropCanvas(QWidget):
 
     def crop_box(self) -> CropBox:
         rect = self._sanitize_rect(self._crop_rect)
-        left = int(round(rect.left()))
-        top = int(round(rect.top()))
-        right = int(round(rect.right()))
-        bottom = int(round(rect.bottom()))
-        return (left, top, right, bottom)
+        # Round the span once. Rounding both ends of a centred odd span can
+        # otherwise discard a whole pixel and invalidate the preview ratio.
+        width = max(1, round(rect.width()))
+        height = max(1, round(rect.height()))
+        left = min(round(rect.left()), self._pixmap.width() - width)
+        top = min(round(rect.top()), self._pixmap.height() - height)
+        return left, top, left + width, top + height
 
     def _display_rect(self) -> QRectF:
         padding = 18.0
@@ -217,7 +219,7 @@ class CropCanvas(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        painter.fillRect(self.rect(), QColor(theme.BG_BASE))
+        painter.fillRect(self.rect(), QColor(theme.BG_PANEL))
 
         display = self._display_rect()
         painter.fillRect(display, QColor(theme.PREVIEW_MATTE))
@@ -266,51 +268,34 @@ class CropDialog(QDialog):
         aspect_ratio = canvas_size[0] / canvas_size[1]
         self._canvas = CropCanvas(pixmap, aspect_ratio, initial_crop_box=initial_crop_box)
         self._crop_info = QLabel("")
-        self._crop_info.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 11px;")
+        self._crop_info.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 13px;")
         self._canvas.changed.connect(self._refresh_crop_info)
 
-        self.setStyleSheet(
-            f"""
-            QDialog {{
-                background: {theme.BG_PANEL};
-            }}
-            QLabel {{
-                color: {theme.TEXT_PRIMARY};
-            }}
-            QPushButton {{
-                background: {theme.BG_ELEVATED};
-                border: 1px solid {theme.BORDER};
-                border-radius: {theme.RADIUS_SM}px;
-                color: {theme.TEXT_SECONDARY};
-                font-size: 11px;
-                font-weight: 500;
-                min-width: 80px;
-                padding: 7px 14px;
-            }}
-            QPushButton:hover {{
-                background: {theme.BG_HOVER};
-                border-color: {theme.BORDER_STRONG};
-                color: {theme.TEXT_PRIMARY};
-            }}
-            """
-        )
+        self.setStyleSheet(f"""
+            QDialog {{ background: {theme.BG_BASE}; }}
+            QPushButton {{ background: {theme.BG_PANEL}; border-radius: 22px; min-height: 40px; min-width: 76px; }}
+            QPushButton:hover {{ background: {theme.BG_ACTIVE}; }}
+        """)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 18, 18, 18)
         root.setSpacing(12)
 
         title = QLabel(f"{layer_name}裁切")
-        title.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; font-size: 16px; font-weight: 700;")
+        title.setStyleSheet(f"color: {theme.TEXT_PRIMARY}; font-size: 20px; font-weight: 600;")
         root.addWidget(title)
 
         subtitle = QLabel(
             f"{image_path.name}  ·  原圖 {pixmap.width()} × {pixmap.height()} px  ·  目標 {preset_id}"
         )
-        subtitle.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; font-size: 11px;")
+        subtitle.setTextFormat(Qt.TextFormat.PlainText)
+        subtitle.setToolTip(image_path.name)
+        subtitle.setText(subtitle.fontMetrics().elidedText(subtitle.text(), Qt.TextElideMode.ElideMiddle, 660))
+        subtitle.setStyleSheet(f"color: {theme.TEXT_SECONDARY}; font-size: 13px;")
         root.addWidget(subtitle)
 
         hint = QLabel("拖曳裁切框移動，拖曳四角調整範圍。裁切比例會鎖定目前輸出比例。")
-        hint.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 11px;")
+        hint.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 13px;")
         root.addWidget(hint)
 
         frame = QFrame()
@@ -318,7 +303,7 @@ class CropDialog(QDialog):
         # QFrame and paint a phantom border around it.
         frame.setObjectName("cropPanel")
         frame.setStyleSheet(
-            f"QFrame#cropPanel {{ background: {theme.BG_ELEVATED}; border: 1px solid {theme.BORDER}; border-radius: {theme.RADIUS}px; }}"
+            f"QFrame#cropPanel {{ background: {theme.BG_PANEL}; border: none; border-radius: {theme.RADIUS}px; }}"
         )
         frame_layout = QVBoxLayout(frame)
         frame_layout.setContentsMargins(12, 12, 12, 12)
@@ -339,25 +324,12 @@ class CropDialog(QDialog):
         buttons.addWidget(cancel_btn)
 
         apply_btn = QPushButton("套用裁切")
-        apply_btn.setStyleSheet(
-            f"""
-            QPushButton {{
-                background: {theme.ACCENT};
-                border: 1px solid {theme.ACCENT};
-                border-radius: {theme.RADIUS_SM}px;
-                color: {theme.ACCENT_ON};
-                font-size: 11px;
-                font-weight: 600;
-                min-width: 96px;
-                padding: 7px 14px;
-            }}
-            QPushButton:hover {{
-                background: {theme.ACCENT_DIM};
-                border-color: {theme.ACCENT_DIM};
-                color: {theme.ACCENT_ON};
-            }}
-            """
-        )
+        apply_btn.setStyleSheet(f"""
+            QPushButton {{ background: {theme.ACCENT}; color: {theme.ACCENT_ON}; font-weight: 600; }}
+            QPushButton:hover {{ background: {theme.ACCENT_DIM}; }}
+            QPushButton:focus {{ border-color: {theme.INK}; }}
+        """)
+        apply_btn.setDefault(True)
         apply_btn.clicked.connect(self.accept)
         buttons.addWidget(apply_btn)
 

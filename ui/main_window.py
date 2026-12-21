@@ -3,13 +3,15 @@ from __future__ import annotations
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QImage, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
     QHBoxLayout,
-    QLabel,
+    QMenu,
+    QProgressBar,
+    QSizePolicy,
     QMainWindow,
     QMessageBox,
     QScrollArea,
@@ -35,17 +37,18 @@ from ui.crop_dialog import CropDialog
 from ui.preview import PreviewPane
 from ui.widgets import (
     ActionButton,
-    IconLabel,
+    icon,
+    label,
+    button,
     PathRow,
     PresetButton,
-    SectionHeader,
     TransformPanel,
 )
 from ui.worker import CompositeWorker
 
 
-SIDEBAR_WIDTH = 408  # +20% from 340
-WINDOW_MIN_SIZE = (1108, 680)
+SIDEBAR_WIDTH = 368
+WINDOW_MIN_SIZE = (960, 640)
 
 
 def pil_to_qpixmap(pil_image: Image.Image) -> QPixmap:
@@ -84,295 +87,189 @@ class MainWindow(QMainWindow):
         self._current_product_path: Path | None = None
         self._products: list[Path] = []
 
+        self._source_error = ""
+        self._processing = False
+        self.resize(1192, 794)
         central = QWidget()
-        central.setStyleSheet(f"background: {theme.BG_BASE};")
         self.setCentralWidget(central)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(28, 20, 28, 24)
+        root.setSpacing(18)
+        root.addLayout(self._build_header())
 
-        root = QHBoxLayout(central)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
-
-        root.addWidget(self._build_sidebar(), 0)
+        body = QHBoxLayout()
+        body.setSpacing(18)
+        body.addWidget(self._build_sidebar())
         self._preview = PreviewPane()
         self._preview.thumbnail_clicked.connect(self._on_thumbnail_clicked)
         self._preview.product_transform_changed.connect(self._on_product_transform_changed)
         self._preview.apply_product_transform_to_all_requested.connect(
             self._on_apply_product_transform_to_all
         )
-        root.addWidget(self._preview, 1)
-
+        body.addWidget(self._preview, 1)
+        root.addLayout(body, 1)
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
         self._preview_timer.setInterval(40)
         self._preview_timer.timeout.connect(self._update_preview)
-
-        # Initial state
         self._apply_preset_to_preview()
         self._update_state()
 
-    # ── Sidebar construction ────────────────────────────────────────────
-    def _build_sidebar(self) -> QWidget:
-        side = QFrame()
-        side.setObjectName("Sidebar")
-        side.setFixedWidth(SIDEBAR_WIDTH)
-        side.setStyleSheet(
-            f"#Sidebar {{ background: {theme.BG_PANEL}; border-right: 1px solid {theme.BORDER}; }}"
-        )
+    def _build_header(self):
+        head = QHBoxLayout()
+        head.setSpacing(12)
+        name = QVBoxLayout()
+        name.setSpacing(0)
+        eyebrow = label("xFRAME808", 13, 600, theme.ACCENT)
+        name.addWidget(eyebrow)
+        name.addWidget(label("商品套框", 32, 600))
+        head.addLayout(name)
+        head.addStretch(1)
+        self._add_btn = button("", "加入商品檔案或資料夾", self._browse_input)
+        self._menu_btn = button("", "更多工具", self._show_tools)
+        for btn, glyph, tone in ((self._add_btn, "plus", theme.YELLOW), (self._menu_btn, "more", theme.BG_PANEL)):
+            btn.setFixedSize(44, 44)
+            btn.setIcon(icon(glyph, 22))
+            btn.setIconSize(QSize(22, 22))
+            btn.setStyleSheet(f"""
+                QPushButton {{ border-radius: 22px; background: {tone}; padding: 0; min-height: 40px; }}
+                QPushButton:hover {{ border-color: {theme.BORDER_STRONG}; }}
+                QPushButton:focus {{ border-color: {theme.ACCENT}; }}
+            """)
+            head.addWidget(btn)
+        self._add_btn.setShortcut(QKeySequence.StandardKey.Open)
+        return head
 
+    def _show_tools(self):
+        menu = QMenu(self)
+        menu.addAction("選擇商品檔案", lambda: self._choose_source(False))
+        menu.addAction("選擇商品資料夾", lambda: self._choose_source(True))
+        menu.addSeparator()
+        menu.addAction("開啟輸出資料夾", self._open_output).setEnabled(bool(self._output_row.text()))
+        menu.addAction("關於 xFRAME808", lambda: QMessageBox.about(
+            self, "關於 xFRAME808", "xFRAME808  3.4.0\n\n批次為商品圖片與短片套框。\n影片預覽顯示第一幀，輸出會保留原有音軌。"
+        ))
+        menu.exec(self._menu_btn.mapToGlobal(self._menu_btn.rect().bottomRight()) - QPoint(menu.sizeHint().width(), 0))
+        menu.deleteLater()
+
+    def _open_output(self):
+        path = self._output_row.text()
+        if path and Path(path).is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _build_sidebar(self) -> QWidget:
+        side = QWidget()
+        side.setFixedWidth(SIDEBAR_WIDTH)
         layout = QVBoxLayout(side)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        # ── Scrollable section area ──
+        layout.setSpacing(14)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-
         content = QWidget()
-        content.setStyleSheet(f"background: {theme.BG_PANEL};")
-        content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(14, 14, 14, 0)
-        content_layout.setSpacing(0)
-
-        content_layout.addWidget(self._build_ratio_section())
-        content_layout.addWidget(self._divider())
-        content_layout.addWidget(self._build_layers_section())
-        content_layout.addWidget(self._divider())
-        content_layout.addWidget(self._build_folders_section())
-        content_layout.addStretch(1)
-
+        settings = QVBoxLayout(content)
+        settings.setContentsMargins(0, 0, 0, 0)
+        settings.setSpacing(14)
+        settings.addWidget(self._build_ratio_section())
+        settings.addWidget(self._build_layers_section())
+        settings.addStretch(1)
         scroll.setWidget(content)
         layout.addWidget(scroll, 1)
-
-        # ── Sticky bottom ──
         layout.addWidget(self._build_bottom())
-
         return side
 
-    def _divider(self) -> QWidget:
-        line = QFrame()
-        line.setFixedHeight(1)
-        line.setStyleSheet(f"background: {theme.BORDER};")
-        wrap = QWidget()
-        wrap_layout = QVBoxLayout(wrap)
-        wrap_layout.setContentsMargins(0, 0, 0, 18)
-        wrap_layout.addWidget(line)
-        return wrap
+    @staticmethod
+    def _card(title):
+        card = QFrame()
+        card.setProperty("card", True)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(20, 18, 20, 16)
+        layout.setSpacing(8)
+        heading = QHBoxLayout()
+        heading.addWidget(label(title, 16, 600))
+        heading.addStretch(1)
+        layout.addLayout(heading)
+        return card, layout, heading
 
-    def _build_ratio_section(self) -> QWidget:
-        container = QWidget()
-        v = QVBoxLayout(container)
-        v.setContentsMargins(0, 0, 0, 18)
-        v.setSpacing(0)
-
-        v.addWidget(SectionHeader("zap", "輸出比例", "Ratio"))
-
-        btn_row = QHBoxLayout()
-        btn_row.setSpacing(6)
-        btn_row.setContentsMargins(0, 0, 0, 0)
-        self._preset_button_refs: dict[str, PresetButton] = {}
-        for preset_id in PRESET_ORDER:
-            btn = PresetButton(preset_id, PRESET_SUBLABEL[preset_id])
-            btn.clicked.connect(lambda pid=preset_id: self._on_preset_selected(pid))
-            self._preset_button_refs[preset_id] = btn
-            btn_row.addWidget(btn)
+    def _build_ratio_section(self):
+        card, layout, heading = self._card("輸出比例")
+        self._hint_label = label("白底輸出", 12, 400, theme.TEXT_SECONDARY)
+        heading.addWidget(self._hint_label)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 4, 0, 0)
+        row.setSpacing(4)
+        self._preset_button_refs = {}
+        for pid in PRESET_ORDER:
+            btn = PresetButton(pid, PRESET_SUBLABEL[pid])
+            btn.clicked.connect(lambda checked=False, value=pid: self._on_preset_selected(value))
+            self._preset_button_refs[pid] = btn
+            row.addWidget(btn, 1)
         self._preset_button_refs[self._current_preset_id].setChecked(True)
+        layout.addLayout(row)
+        return card
 
-        btn_wrap = QWidget()
-        btn_wrap.setLayout(btn_row)
-        v.addWidget(btn_wrap)
-
-        # Hint pill
-        mono = theme.mono_family()
-        hint = QWidget()
-        hint_row = QHBoxLayout(hint)
-        hint_row.setContentsMargins(10, 6, 10, 6)
-        hint_row.setSpacing(6)
-        hint.setStyleSheet(
-            f"background: {theme.BG_ELEVATED}; border: 1px solid {theme.BORDER}; border-radius: {theme.RADIUS_SM}px;"
-        )
-        hint_row.addWidget(IconLabel("zap", size=9, color=theme.TEXT_MUTED))
-        self._hint_label = QLabel("")
-        self._hint_label.setStyleSheet(
-            f"color: {theme.TEXT_MUTED}; font-family: '{mono}'; font-size: 10px; background: transparent; border: none;"
-        )
-        hint_row.addWidget(self._hint_label)
-        hint_row.addStretch(1)
-
-        hint_wrap = QWidget()
-        hw = QVBoxLayout(hint_wrap)
-        hw.setContentsMargins(0, 7, 0, 0)
-        hw.addWidget(hint)
-        v.addWidget(hint_wrap)
-
-        self._refresh_hint()
-        return container
-
-    def _build_layers_section(self) -> QWidget:
-        container = QWidget()
-        v = QVBoxLayout(container)
-        v.setContentsMargins(0, 0, 0, 18)
-        v.setSpacing(12)
-
-        v.addWidget(SectionHeader("layers", "圖層", "Layers"))
-
-        self._bg_row = PathRow("image", "後景底圖", "Background", show_crop=True, show_clear=True)
-        self._fg_row = PathRow("image", "前景套框", "Foreground", show_crop=True, show_clear=True)
+    def _build_layers_section(self):
+        card, layout, heading = self._card("素材與圖層")
+        self._count = label("", 12, 400, theme.TEXT_SECONDARY)
+        heading.addWidget(self._count)
+        self._input_row = PathRow("商品來源", "選擇單一檔案或資料夾", "image", theme.BLUE)
+        self._input_row.browse_requested.connect(self._browse_input)
+        layout.addWidget(self._input_row)
+        self._fg_row = PathRow("前景套框", "選擇透明或白底圖片", "front", theme.PINK, layer=True)
+        self._bg_row = PathRow("後景底圖", "選擇背景圖片", "layers", theme.GREEN, layer=True)
         self._bg_row.browse_requested.connect(self._browse_background)
         self._bg_row.crop_requested.connect(self._crop_background)
         self._bg_row.clear_requested.connect(self._clear_background)
         self._fg_row.browse_requested.connect(self._browse_foreground)
         self._fg_row.crop_requested.connect(self._crop_foreground)
         self._fg_row.clear_requested.connect(self._clear_foreground)
-
-        self._bg_transform_panel = TransformPanel(
-            "後景微調", "Background adjust", icon_name="sliders", collapsed=True
-        )
+        self._bg_transform_panel = TransformPanel("後景微調")
+        self._fg_transform_panel = TransformPanel("前景微調")
         self._bg_transform_panel.transform_changed.connect(self._on_bg_transform_changed)
-        self._bg_transform_panel.setEnabled(False)
-
-        self._fg_transform_panel = TransformPanel(
-            "前景微調", "Foreground adjust", icon_name="sliders", collapsed=True
-        )
         self._fg_transform_panel.transform_changed.connect(self._on_fg_transform_changed)
-        self._fg_transform_panel.setEnabled(False)
-
-        v.addWidget(self._build_layer_group(self._bg_row, self._bg_transform_panel))
-        v.addWidget(self._build_layer_group(self._fg_row, self._fg_transform_panel))
-        return container
-
-    def _build_layer_group(self, row: PathRow, panel: TransformPanel) -> QWidget:
-        card = QFrame()
-        card.setObjectName("LayerGroup")
-        card.setStyleSheet(
-            f"""
-            #LayerGroup {{
-                background: {theme.BG_ELEVATED};
-                border: 1px solid {theme.BORDER};
-                border-radius: {theme.RADIUS}px;
-            }}
-            """
-        )
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(10)
-        layout.addWidget(row)
-
-        divider = QFrame()
-        divider.setFixedHeight(1)
-        divider.setStyleSheet(f"background: {theme.BORDER}; border: none;")
-        layout.addWidget(divider)
-        layout.addWidget(panel)
+        for row, panel in ((self._fg_row, self._fg_transform_panel), (self._bg_row, self._bg_transform_panel)):
+            rule = QFrame()
+            rule.setProperty("rule", True)
+            rule.setFixedHeight(1)
+            layout.addWidget(rule)
+            layout.addWidget(row)
+            layout.addWidget(panel)
+            panel.hide()
         return card
 
-    def _build_folders_section(self) -> QWidget:
-        container = QWidget()
-        v = QVBoxLayout(container)
-        v.setContentsMargins(0, 0, 0, 18)
-        v.setSpacing(12)
-
-        v.addWidget(SectionHeader("folder", "資料夾", "Folders"))
-
-        self._input_row = PathRow("folder", "商品來源", "Source")
-        self._output_row = PathRow("folder", "輸出資料夾", "Output")
-        self._input_row.browse_requested.connect(self._browse_input)
+    def _build_bottom(self):
+        card, layout, heading = self._card("輸出設定")
+        self._status_pill_label = label("", 12, 500, theme.SUCCESS)
+        heading.addWidget(self._status_pill_label)
+        self._output_row = PathRow("輸出資料夾", "選擇儲存位置", "folder", theme.BG_BASE)
         self._output_row.browse_requested.connect(self._browse_output)
-        v.addWidget(self._input_row)
-        v.addWidget(self._output_row)
-        return container
-
-    def _build_bottom(self) -> QWidget:
-        container = QFrame()
-        # Scope selector to this frame only — a bare "QFrame {...}" rule would
-        # cascade into every nested QFrame (progress track, progress fill, …)
-        # and paint a phantom 1px border-top on each of them.
-        container.setObjectName("bottomBar")
-        container.setStyleSheet(
-            f"QFrame#bottomBar {{ background: {theme.BG_PANEL}; border-top: 1px solid {theme.BORDER}; }}"
-        )
-        v = QVBoxLayout(container)
-        v.setContentsMargins(14, 14, 14, 14)
-        v.setSpacing(8)
-
-        # Status pill (success)
-        self._status_pill = QFrame()
-        self._status_pill.setStyleSheet(
-            f"""
-            QFrame {{
-                background: {theme.SUCCESS_GLOW};
-                border: 1px solid {theme.SUCCESS_BORDER};
-                border-radius: {theme.RADIUS_SM}px;
-            }}
-            """
-        )
-        pill_row = QHBoxLayout(self._status_pill)
-        pill_row.setContentsMargins(10, 7, 10, 7)
-        pill_row.setSpacing(8)
-        check_icon = IconLabel("check", size=10, color=theme.SUCCESS)
-        check_icon.setStyleSheet("background: transparent;")
-        pill_row.addWidget(check_icon)
-        self._status_pill_label = QLabel("")
-        self._status_pill_label.setStyleSheet(
-            f"color: {theme.SUCCESS}; font-size: 11px; font-weight: 500; background: transparent; border: none;"
-        )
-        pill_row.addWidget(self._status_pill_label)
-        pill_row.addStretch(1)
-        self._status_pill.setVisible(False)
-        v.addWidget(self._status_pill)
-
-        # Progress block
+        layout.addWidget(self._output_row)
         self._progress_box = QWidget()
-        self._progress_box.setStyleSheet("background: transparent;")
-        pbl = QVBoxLayout(self._progress_box)
-        pbl.setContentsMargins(0, 0, 0, 0)
-        pbl.setSpacing(5)
-        prog_row = QHBoxLayout()
-        prog_row.setContentsMargins(0, 0, 0, 0)
-        prog_label_zh = QLabel("處理中…")
-        prog_label_zh.setStyleSheet(f"color: {theme.TEXT_MUTED}; font-size: 11px;")
-        prog_row.addWidget(prog_label_zh)
-        prog_row.addStretch(1)
-        mono = theme.mono_family()
-        self._progress_count = QLabel("0/0")
-        self._progress_count.setStyleSheet(
-            f"color: {theme.TEXT_SECONDARY}; font-family: '{mono}'; font-size: 11px;"
-        )
-        prog_row.addWidget(self._progress_count)
-        pbl.addLayout(prog_row)
-
-        self._progress_track = QFrame()
-        self._progress_track.setFixedHeight(3)
-        self._progress_track.setStyleSheet(
-            f"background: {theme.BG_ACTIVE}; border-radius: 2px;"
-        )
-        self._progress_fill = QFrame(self._progress_track)
-        self._progress_fill.setStyleSheet(f"background: {theme.ACCENT}; border-radius: 2px;")
-        self._progress_fill.setGeometry(0, 0, 0, 3)
-        pbl.addWidget(self._progress_track)
-
-        self._frame_label = QLabel("")
-        self._frame_label.setStyleSheet(
-            f"color: {theme.TEXT_MUTED}; font-family: '{mono}'; font-size: 10px;"
-        )
-        self._frame_label.setVisible(False)
-        pbl.addWidget(self._frame_label)
-
-        self._progress_box.setVisible(False)
-        v.addWidget(self._progress_box)
-
-        # Main action
+        progress = QVBoxLayout(self._progress_box)
+        progress.setContentsMargins(0, 0, 0, 4)
+        progress.setSpacing(5)
+        row = QHBoxLayout()
+        self._frame_label = label("處理中…", 12, 400, theme.TEXT_SECONDARY)
+        self._frame_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        row.addWidget(self._frame_label, 1)
+        self._progress_count = label("", 12, 500)
+        row.addWidget(self._progress_count)
+        progress.addLayout(row)
+        self._progress_track = QProgressBar()
+        self._progress_track.setTextVisible(False)
+        self._progress_track.setFixedHeight(6)
+        self._progress_track.setStyleSheet(f"""
+            QProgressBar {{ background: {theme.BORDER}; border: none; border-radius: 3px; }}
+            QProgressBar::chunk {{ background: {theme.ACCENT}; border-radius: 3px; }}
+        """)
+        progress.addWidget(self._progress_track)
+        self._progress_box.hide()
+        layout.addWidget(self._progress_box)
         self._action_btn = ActionButton()
         self._action_btn.clicked.connect(self._on_start_clicked)
-        v.addWidget(self._action_btn)
-
-        return container
-
-    # ── Helpers ─────────────────────────────────────────────────────────
-    def _refresh_hint(self) -> None:
-        preset = get_layout_preset(self._current_preset_id)
-        w, h = preset.canvas_size
-        self._hint_label.setText(f"{w} × {h} px  ·  白底輸出  ·  WHITE FLATTEN")
+        layout.addWidget(self._action_btn)
+        return card
 
     def _apply_preset_to_preview(self) -> None:
         preset = get_layout_preset(self._current_preset_id)
@@ -404,6 +301,7 @@ class MainWindow(QMainWindow):
         self._layer_row(layer_key).set_cropped(self._current_layer_crop(layer_key) is not None)
         panel = self._bg_transform_panel if layer_key == "background" else self._fg_transform_panel
         has_value = bool(self._layer_row(layer_key).text())
+        panel.setVisible(has_value)
         panel.setEnabled(has_value)
         if not has_value:
             panel.set_collapsed(True)
@@ -519,12 +417,11 @@ class MainWindow(QMainWindow):
 
     # ── Actions ─────────────────────────────────────────────────────────
     def _on_preset_selected(self, preset_id: str) -> None:
+        if self._current_preset_id == preset_id:
+            return
         self._current_preset_id = preset_id
-        # Enforce exclusivity — PresetButton is not a QAbstractButton, so we
-        # do this manually instead of via QButtonGroup.
         for pid, btn in self._preset_button_refs.items():
             btn.setChecked(pid == preset_id)
-        self._refresh_hint()
         self._apply_preset_to_preview()
         self._refresh_layer_row_state("background")
         self._refresh_layer_row_state("foreground")
@@ -587,6 +484,7 @@ class MainWindow(QMainWindow):
         self._update_preview()
 
     def _schedule_preview(self) -> None:
+        self._status_pill_label.clear()
         if self._has_selected_layers():
             self._preview_timer.start()
 
@@ -612,110 +510,91 @@ class MainWindow(QMainWindow):
         self._invalidate_layer_cache()
         self._update_state()
 
-    def _browse_input(self) -> None:
-        chooser = QMessageBox(self)
-        chooser.setIcon(QMessageBox.Icon.Question)
-        chooser.setWindowTitle("選擇商品來源")
-        chooser.setText("請選擇單張商品檔案，或包含多個商品的資料夾。")
-        file_button = chooser.addButton("單張檔案", QMessageBox.ButtonRole.AcceptRole)
-        folder_button = chooser.addButton("資料夾", QMessageBox.ButtonRole.ActionRole)
-        chooser.addButton("取消", QMessageBox.ButtonRole.RejectRole)
-        chooser.exec()
+    def _browse_input(self):
+        menu = QMenu(self)
+        menu.addAction("選擇商品檔案", lambda: self._choose_source(False))
+        menu.addAction("選擇商品資料夾", lambda: self._choose_source(True))
+        anchor = self.sender()
+        if anchor is self._input_row:
+            pos = anchor.mapToGlobal(anchor.rect().bottomLeft())
+        else:
+            pos = self._add_btn.mapToGlobal(self._add_btn.rect().bottomRight()) - QPoint(menu.sizeHint().width(), 0)
+        menu.exec(pos)
+        menu.deleteLater()
 
-        clicked = chooser.clickedButton()
-        if clicked == file_button:
-            path, _ = QFileDialog.getOpenFileName(self, "選擇單張商品", "", PRODUCT_FILE_FILTER)
-        elif clicked == folder_button:
+    def _choose_source(self, folder: bool):
+        if folder:
             path = QFileDialog.getExistingDirectory(self, "選擇商品資料夾")
         else:
-            return
-
+            path, _ = QFileDialog.getOpenFileName(self, "選擇商品檔案", "", PRODUCT_FILE_FILTER)
         if path:
             self._input_row.set_text(path)
             self._reload_product_list()
             self._update_state()
 
-    def _reload_product_list(self) -> None:
-        input_text = self._input_row.text()
-        if not input_text:
-            self._products = []
-            self._current_product_path = None
-            self._product_transforms.clear()
-            self._preview.set_products([])
-            return
-        try:
-            self._products = list_products_from_source(Path(input_text))
-        except Exception:
-            self._products = []
-        # Reset per-product state for a new source.
+    def _reload_product_list(self):
+        source = self._input_row.text()
+        self._source_error = ""
+        self._products = []
+        if source:
+            try:
+                path = Path(source)
+                if not path.exists():
+                    self._source_error = "找不到商品來源，請重新選擇。"
+                else:
+                    self._products = list_products_from_source(path)
+            except OSError as exc:
+                self._source_error = f"無法讀取商品來源\n{exc}"
         self._product_transforms.clear()
         self._current_product_path = self._products[0] if self._products else None
         self._preview.set_products(self._products)
-        if self._current_product_path is not None:
-            self._preview.set_current_product(
-                self._current_product_path, IDENTITY_TRANSFORM, expand=False
-            )
-        else:
-            self._preview.set_current_product(None, IDENTITY_TRANSFORM, expand=False)
+        self._preview.set_current_product(self._current_product_path, IDENTITY_TRANSFORM, expand=False)
+        self._count.setText(f"{len(self._products)} 件商品" if self._products else "")
 
-    def _browse_output(self) -> None:
+    def _browse_output(self):
         path = QFileDialog.getExistingDirectory(self, "選擇輸出資料夾")
         if path:
             self._output_row.set_text(path)
             self._update_state()
 
-    def _update_state(self) -> None:
-        has_layers = self._has_selected_layers()
-        input_ok = bool(self._input_row.text())
-        output_ok = bool(self._output_row.text())
-        layer_error = self._validate_layers() if has_layers else None
-        running = self._worker is not None and self._worker.isRunning()
+    def _update_state(self):
+        self._status_pill_label.clear()
+        self._preview_timer.stop()
+        self._update_preview()
 
-        if not running:
-            can_start = has_layers and input_ok and output_ok and layer_error is None
-            self._action_btn.set_mode(ActionButton.MODE_IDLE, enabled=can_start)
-
-        if has_layers:
-            self._update_preview()
-        elif input_ok and not has_layers:
-            self._preview.set_status("請至少選擇前景套框或後景底圖。")
-        else:
-            self._preview.set_status("選擇輸出比例與圖層後\n自動顯示合成預覽")
-
-    def _update_preview(self) -> None:
-        if not self._has_selected_layers():
-            self._preview.set_status("請至少選擇前景套框或後景底圖。")
+    def _update_preview(self):
+        self._render_preview()
+        if self._processing:
             return
+        valid = self._preview_valid and bool(self._products) and bool(self._output_row.text())
+        self._action_btn.set_mode(ActionButton.MODE_IDLE, enabled=valid)
 
+    def _render_preview(self):
+        self._preview_valid = False
+        if self._source_error:
+            self._preview.set_status(self._source_error, error=True)
+            return
+        if self._input_row.text() and not self._products:
+            self._preview.set_status("這個來源沒有支援的圖片或影片。", error=True)
+            return
+        if not self._has_selected_layers():
+            self._preview.set_status(
+                "請加入前景套框或後景底圖" if self._products else "選擇前景套框或後景底圖，即可開始預覽"
+            )
+            return
         try:
             background, foreground = self._get_loaded_layers()
-            product_path = self._current_product_path
-            if product_path is None and self._products:
-                product_path = self._products[0]
-            if self._input_row.text():
-                if not self._products:
-                    self._preview.set_status("商品來源沒有找到圖片或影片檔案", error=True)
-                    return
-                composite = build_composite(
-                    self._current_preset_id,
-                    product_path,
-                    background=background,
-                    foreground=foreground,
-                    background_transform=self._bg_transform,
-                    foreground_transform=self._fg_transform,
-                    product_transform=self._current_product_transform(),
-                )
+            args = dict(background=background, foreground=foreground,
+                        background_transform=self._bg_transform, foreground_transform=self._fg_transform)
+            if self._current_product_path:
+                image = build_composite(self._current_preset_id, self._current_product_path,
+                                        product_transform=self._current_product_transform(), **args)
             else:
-                composite = build_layer_preview(
-                    self._current_preset_id,
-                    background=background,
-                    foreground=foreground,
-                    background_transform=self._bg_transform,
-                    foreground_transform=self._fg_transform,
-                )
-            self._preview.set_pixmap(pil_to_qpixmap(composite))
+                image = build_layer_preview(self._current_preset_id, **args)
+            self._preview.set_pixmap(pil_to_qpixmap(image))
+            self._preview_valid = True
         except Exception as exc:
-            self._preview.set_status(f"預覽失敗\n{exc}", error=True)
+            self._preview.set_status(f"無法預覽\n{exc}", error=True)
 
     def _on_start_clicked(self) -> None:
         if self._worker is not None and self._worker.isRunning():
@@ -736,7 +615,11 @@ class MainWindow(QMainWindow):
 
         input_source = Path(self._input_row.text())
         output_dir = Path(self._output_row.text())
-        products = list_products_from_source(input_source)
+        try:
+            products = list_products_from_source(input_source)
+        except OSError as exc:
+            QMessageBox.warning(self, "無法讀取來源", str(exc))
+            return
         if not products:
             QMessageBox.warning(self, "警告", "商品來源沒有圖片或影片檔案。")
             return
@@ -746,7 +629,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "警告", layer_error)
             return
 
-        self._status_pill.setVisible(False)
+        self._status_pill_label.clear()
         self._set_processing(True, len(products))
 
         product_transforms_by_path: dict[Path, LayerTransform] = {
@@ -771,94 +654,65 @@ class MainWindow(QMainWindow):
         self._worker.error.connect(self._on_error)
         self._worker.start()
 
-    def _set_processing(self, running: bool, total: int = 0) -> None:
-        # Disable inputs (not the action button)
-        for w in (
-            self._bg_row,
-            self._fg_row,
-            self._input_row,
-            self._output_row,
-            self._bg_transform_panel,
-            self._fg_transform_panel,
-            self._preview.product_panel(),
-        ):
-            w.setEnabled(not running)
-        for btn in self._preset_button_refs.values():
-            btn.setEnabled(not running)
-
+    def _set_processing(self, running: bool, total: int = 0):
+        self._processing = running
+        for control in (self._bg_row, self._fg_row, self._input_row, self._output_row,
+                        self._bg_transform_panel, self._fg_transform_panel,
+                        self._preview.product_panel(), self._preview._thumbnails,
+                        self._add_btn, self._menu_btn, *self._preset_button_refs.values()):
+            control.setEnabled(not running)
         self._progress_box.setVisible(running)
         if running:
             self._progress_total = total
-            self._progress_count.setText(f"0/{total}")
-            self._update_progress_fill(0, total)
-            self._frame_label.setVisible(False)
-            self._frame_label.setText("")
+            self._progress_track.setRange(0, total)
+            self._on_progress(0, total, "")
             self._action_btn.set_mode(ActionButton.MODE_RUNNING, enabled=True)
         else:
             self._progress_total = 0
-            self._frame_label.setVisible(False)
-            self._frame_label.setText("")
-            # Panel enable state is driven by selection, not just "not running".
             self._refresh_layer_row_state("background")
             self._refresh_layer_row_state("foreground")
-            self._preview.set_current_product(
-                self._current_product_path,
-                self._current_product_transform(),
-                expand=False,
-            )
+            self._preview.set_current_product(self._current_product_path, self._current_product_transform(), expand=False)
             self._update_state()
 
-    def _update_progress_fill(self, current: int, total: int) -> None:
-        track_w = max(1, self._progress_track.width())
-        ratio = (current / total) if total else 0
-        self._progress_fill.setGeometry(0, 0, int(track_w * ratio), 3)
+    def _on_progress(self, current: int, total: int, output_path: str):
+        self._progress_count.setText(f"{current} / {total}")
+        self._progress_track.setValue(current)
+        self._frame_label.setText("處理中…")
 
-    def _on_progress(self, current: int, total: int, output_path: str) -> None:
-        self._progress_count.setText(f"{current}/{total}")
-        self._update_progress_fill(current, total)
-        # A file just finished — clear any lingering frame-level status until
-        # the next video starts emitting frames.
-        self._frame_label.setVisible(False)
-        self._frame_label.setText("")
+    def _on_frame_progress(self, current: int, total: int, name: str):
+        if total > 0:
+            text = f"{current} / {total} 幀  ·  {name}"
+            self._frame_label.setText(self._frame_label.fontMetrics().elidedText(
+                text, Qt.TextElideMode.ElideRight, self._frame_label.width()
+            ))
 
-    def _on_frame_progress(self, current: int, total: int, name: str) -> None:
-        if total <= 0:
-            self._frame_label.setVisible(False)
+    def _on_finished(self):
+        total = self._progress_total
+        self._set_processing(False)
+        self._status_pill_label.setText(f"已輸出 {total} 件")
+        box = QMessageBox(QMessageBox.Icon.Information, "套框完成",
+                          f"已輸出 {total} 件商品", parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setInformativeText(self._output_row.text())
+        open_button = box.addButton("開啟資料夾", QMessageBox.ButtonRole.ActionRole)
+        box.addButton("完成", QMessageBox.ButtonRole.AcceptRole)
+        box.exec()
+        if box.clickedButton() is open_button:
+            self._open_output()
+
+    def _on_cancelled(self):
+        current, total = self._progress_track.value(), self._progress_total
+        self._set_processing(False)
+        self._status_pill_label.setText(f"已取消，完成 {current} / {total} 件")
+
+    def _on_error(self, message: str):
+        self._set_processing(False)
+        QMessageBox.critical(self, "無法輸出", message)
+
+    def closeEvent(self, event):
+        if self._worker is not None and self._worker.isRunning():
+            event.ignore()
+            self._worker.cancel()
+            self._frame_label.setText("正在取消，請稍後再關閉")
             return
-        self._frame_label.setText(f"{name}  ·  {current}/{total} 幀")
-        self._frame_label.setVisible(True)
-
-    def _on_finished(self) -> None:
-        total = getattr(self, "_progress_total", 0)
-        self._set_processing(False)
-        self._status_pill_label.setText(f"完成！{total} 張已輸出")
-        self._status_pill.setVisible(True)
-        output_dir = self._output_row.text()
-        QMessageBox.information(self, "完成", f"已完成 {total} 張圖片套框！\n輸出位置：{output_dir}")
-
-    def _on_cancelled(self) -> None:
-        # Grab completed count before resetting progress widgets.
-        try:
-            current = int(self._progress_count.text().split("/")[0])
-        except Exception:
-            current = 0
-        total = getattr(self, "_progress_total", 0)
-        self._set_processing(False)
-        QMessageBox.information(self, "已取消", f"已取消處理，目前已完成 {current}/{total} 張圖片。")
-
-    def _on_error(self, message: str) -> None:
-        self._set_processing(False)
-        QMessageBox.critical(self, "錯誤", f"處理時發生錯誤：\n{message}")
-
-    # ── Events ──────────────────────────────────────────────────────────
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if self._has_selected_layers():
-            self._update_preview()
-        # Re-fit the progress bar fill on resize
-        if self._progress_box.isVisible():
-            try:
-                cur, total = self._progress_count.text().split("/")
-                self._update_progress_fill(int(cur), int(total))
-            except Exception:
-                pass
+        super().closeEvent(event)

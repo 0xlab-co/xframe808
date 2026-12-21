@@ -164,7 +164,7 @@ class CompositorTests(unittest.TestCase):
         )
 
         self.assertEqual(via_path.size, via_image.size)
-        self.assertEqual(list(via_path.getdata()), list(via_image.getdata()))
+        self.assertEqual(list(via_path.get_flattened_data()), list(via_image.get_flattened_data()))
 
     def test_list_products_includes_video_extensions(self):
         input_dir = self.tmp_path / "mixed_products"
@@ -348,7 +348,7 @@ class CompositorTests(unittest.TestCase):
             foreground_transform=IDENTITY_TRANSFORM,
             product_transform=IDENTITY_TRANSFORM,
         )
-        self.assertEqual(list(legacy.getdata()), list(with_identity.getdata()))
+        self.assertEqual(list(legacy.get_flattened_data()), list(with_identity.get_flattened_data()))
 
     def test_background_transform_offsets_pixels(self):
         preset = get_layout_preset("1:1")

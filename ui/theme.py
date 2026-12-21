@@ -1,161 +1,80 @@
-"""Warm cream light theme tokens and global stylesheet for xFRAME808.
-
-Translated from the React/HTML mockup at docs/ui_redesign. Color values are the
-hex approximations of the original `oklch(...)` tokens.
-"""
-from __future__ import annotations
+"""Shared paper, surface, ink and interaction roles for xFRAME808."""
+from pathlib import Path
 
 from PySide6.QtGui import QFontDatabase
 
-# ── Color tokens ────────────────────────────────────────────────────────────
-# Claude-like light palette: cream surfaces, warm brown text, terracotta
-# accent, and soft beige preview matte.
-BG_BASE = "#f6efe6"
-BG_PANEL = "#fbf7f0"
-BG_ELEVATED = "#fffaf4"
-BG_HOVER = "#f1e7db"
-BG_ACTIVE = "#e8dccd"
+ASSETS = Path(__file__).resolve().parents[1] / "assets"
+BG_BASE = "#FBF4E6"
+BG_PANEL = "#EEE7DA"
+BG_ELEVATED = "#F2ECDF"
+BG_HOVER = "#F2ECDF"
+BG_ACTIVE = "#D8D0BF"
+BORDER = "#D8D0BF"
+BORDER_STRONG = "#9CA991"
+TEXT_PRIMARY = "#28302B"
+TEXT_SECONDARY = TEXT_MUTED = "#596255"
+INK = "#242D29"
+YELLOW, PINK, GREEN, BLUE = "#F5D867", "#F5B8DB", "#9AAB63", "#B6CAEB"
+ACCENT = "#2D7158"
+ACCENT_DIM = "#235942"
+ACCENT_ON = "#EEF1E7"
+SUCCESS, DANGER = "#2B7350", "#AA3E52"
+PREVIEW_MATTE = BG_ELEVATED
+PREVIEW_CHECKER = BG_PANEL
+RADIUS_SM, RADIUS, RADIUS_LG = 16, 20, 24
 
-BORDER = "#e3d6c7"
-BORDER_STRONG = "#d4c2b0"
-
-TEXT_PRIMARY = "#4a392c"
-TEXT_SECONDARY = "#6c5848"
-TEXT_MUTED = "#9b8776"
-
-ACCENT = "#b86543"
-ACCENT_DIM = "#a55637"
-ACCENT_GLOW = "rgba(184, 101, 67, 0.12)"
-ACCENT_BORDER = "rgba(184, 101, 67, 0.30)"
-ACCENT_ON = "#fff8f3"
-
-SUCCESS = "#748b5c"
-SUCCESS_GLOW = "rgba(116, 139, 92, 0.12)"
-SUCCESS_BORDER = "rgba(116, 139, 92, 0.30)"
-
-DANGER = "#b85f4d"
-DANGER_GLOW = "rgba(184, 95, 77, 0.12)"
-DANGER_BORDER = "rgba(184, 95, 77, 0.30)"
-
-PREVIEW_MATTE = "#f2e8dc"
-PREVIEW_CHECKER = "#eadccc"
-
-# ── Radius tokens ───────────────────────────────────────────────────────────
-RADIUS_SM = 5
-RADIUS = 8
-RADIUS_LG = 12
+_font = None
 
 
-# ── Font resolution ─────────────────────────────────────────────────────────
-def _pick_family(candidates: tuple[str, ...], fallback: str) -> str:
-    families = set(QFontDatabase.families())
-    for name in candidates:
-        if name in families:
-            return name
-    return fallback
+def resolve_fonts():
+    global _font
+    if _font is None:
+        fid = QFontDatabase.addApplicationFont(str(ASSETS / "Rubik-Latin.ttf"))
+        families = QFontDatabase.applicationFontFamilies(fid)
+        _font = "Rubik" if "Rubik" in QFontDatabase.families() else (families[0] if families else "Helvetica Neue")
+    return _font, _font
 
 
-def resolve_fonts() -> tuple[str, str]:
-    """Return (display_family, mono_family) matching what's available on the host."""
-    display = _pick_family(
-        ("Space Grotesk", "SF Pro Display", "SF Pro Text", "Helvetica Neue", "Segoe UI"),
-        "sans-serif",
-    )
-    mono = _pick_family(
-        ("JetBrains Mono", "SF Mono", "Menlo", "Cascadia Mono", "Consolas"),
-        "monospace",
-    )
-    return display, mono
+def mono_family():
+    return resolve_fonts()[0]
 
 
-def build_global_stylesheet() -> str:
-    """QSS applied at QApplication level. Covers base chrome, scrollbars, dialogs."""
-    display, mono = resolve_fonts()
+def build_global_stylesheet():
+    display, _ = resolve_fonts()
+    cjk = next((f for f in ("PingFang TC", "Microsoft JhengHei UI", "Noto Sans TC") if f in QFontDatabase.families()), display)
     return f"""
-        * {{
-            font-family: "{display}";
-            font-size: 12px;
-        }}
-        QWidget {{
-            background-color: {BG_BASE};
-            color: {TEXT_PRIMARY};
-        }}
-        QMainWindow, QDialog {{
-            background-color: {BG_BASE};
-        }}
-        QScrollArea {{
-            background: transparent;
-            border: none;
-        }}
-        QScrollArea > QWidget > QWidget {{
-            background: transparent;
-        }}
-        QScrollBar:vertical {{
-            background: transparent;
-            width: 6px;
-            margin: 2px 0;
-        }}
-        QScrollBar::handle:vertical {{
-            background: {BORDER_STRONG};
-            border-radius: 2px;
-            min-height: 24px;
-        }}
-        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
-            height: 0;
-        }}
-        QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
-            background: transparent;
-        }}
-        QScrollBar:horizontal {{
-            background: {BG_ACTIVE};
-            height: 10px;
-            margin: 0;
-            border-top: 1px solid {BORDER};
-        }}
-        QScrollBar::handle:horizontal {{
-            background: {BORDER_STRONG};
-            border-radius: 4px;
-            min-width: 40px;
-            margin: 2px 2px;
-        }}
-        QScrollBar::handle:horizontal:hover {{
-            background: {TEXT_MUTED};
-        }}
-        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
-            width: 0;
-            background: transparent;
-        }}
-        QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
-            background: transparent;
-        }}
-        QMessageBox {{
-            background-color: {BG_PANEL};
-        }}
-        QMessageBox QLabel {{
-            color: {TEXT_PRIMARY};
-            font-size: 12px;
-        }}
-        QMessageBox QPushButton {{
-            background: {BG_ELEVATED};
-            border: 1px solid {BORDER};
-            border-radius: {RADIUS_SM}px;
-            color: {TEXT_PRIMARY};
-            padding: 6px 16px;
-            min-width: 72px;
-        }}
-        QMessageBox QPushButton:hover {{
-            background: {BG_HOVER};
-            border-color: {BORDER_STRONG};
-        }}
-        QToolTip {{
-            background-color: {BG_ELEVATED};
-            color: {TEXT_PRIMARY};
-            border: 1px solid {BORDER_STRONG};
-            padding: 4px 8px;
-        }}
+    QWidget {{
+        background: transparent;
+        color: {TEXT_PRIMARY};
+        font-family: "{display}", "{cjk}";
+        font-size: 14px;
+    }}
+    QMainWindow, QDialog, QMessageBox, QMenu {{ background: {BG_BASE}; }}
+    QFrame[card="true"] {{ background: {BG_PANEL}; border: none; border-radius: 20px; }}
+    QFrame[rule="true"] {{ background: {BORDER}; }}
+    QScrollArea {{ background: transparent; border: none; }}
+    QScrollBar:vertical {{ width: 6px; margin: 0px; background: transparent; }}
+    QScrollBar:horizontal {{ height: 8px; margin: 0px; background: transparent; }}
+    QScrollBar::handle:vertical, QScrollBar::handle:horizontal {{
+        background: {BORDER_STRONG}; border-radius: 3px; min-height: 24px; min-width: 24px;
+    }}
+    QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+    QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+    QPushButton {{
+        border: 2px solid transparent; border-radius: 18px; background: {BG_BASE};
+        font-size: 13px; font-weight: 500; padding: 0 12px; min-height: 32px;
+    }}
+    QPushButton:hover {{ background: {BG_HOVER}; }}
+    QPushButton:pressed {{ background: {BG_ACTIVE}; }}
+    QPushButton:disabled, QLabel:disabled {{ color: #827F74; }}
+    QPushButton:focus, QSlider:focus {{ border: 2px solid {ACCENT}; }}
+    QMenu {{ border: 1px solid {BORDER}; padding: 6px; }}
+    QMenu::item {{ padding: 8px 22px 8px 12px; border-radius: 8px; }}
+    QMenu::item:selected {{ background: {BG_PANEL}; }}
+    QMenu::separator {{ height: 1px; margin: 4px 8px; background: {BORDER}; }}
+    QToolTip {{ background: {INK}; color: {BG_BASE}; border: none; padding: 6px; }}
+    QSlider {{ border: 2px solid transparent; border-radius: 10px; }}
+    QSlider::groove:horizontal {{ height: 4px; background: {BORDER}; border-radius: 2px; }}
+    QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }}
+    QSlider::handle:horizontal {{ background: {ACCENT}; width: 14px; margin: -5px 0; border-radius: 7px; }}
     """
-
-
-# ── Mono font helper ────────────────────────────────────────────────────────
-def mono_family() -> str:
-    return resolve_fonts()[1]

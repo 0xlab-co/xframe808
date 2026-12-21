@@ -5,7 +5,7 @@
 ; build pipeline via /DAppVersion=x.y.z so each tag stamps its own number.
 ;
 ; Local use (after running scripts\build_win.bat):
-;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=3.1.0 scripts\installer.iss
+;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=3.4.0 scripts\installer.iss
 
 #ifndef AppVersion
   #define AppVersion "0.0.0-dev"

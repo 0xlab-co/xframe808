@@ -12,7 +12,7 @@ permissions:
 jobs:
   build-macos:
     name: Build macOS (Apple Silicon)
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
 
@@ -25,32 +25,24 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pyinstaller
+          pip install pyinstaller==6.22.3
 
-      - name: Build .app
-        run: |
-          pyinstaller --noconfirm --onedir --windowed \
-            --name "xFRAME808" \
-            --osx-bundle-identifier "com.0xlab.xframe808" \
-            --collect-all imageio_ffmpeg \
-            main.py
+      - name: Run the test suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest discover -s tests
 
-      - name: Package ZIP
-        run: |
-          cd dist
-          ditto -c -k --sequesterRsrc --keepParent "xFRAME808.app" "xFRAME808-macOS.zip"
+      # Official distribution is a separate, authenticated step. Never publish
+      # an ad-hoc macOS binary as a release asset.
+      - name: Build local test DMG
+        run: bash scripts/build_mac.sh local
 
-      - name: Upload artifact
+      - name: Archive for internal testing only
         uses: actions/upload-artifact@v7
         with:
-          name: xFRAME808-macOS
-          path: dist/xFRAME808-macOS.zip
-
-      - name: Upload to release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v3
-        with:
-          files: dist/xFRAME808-macOS.zip
+          name: xFRAME808-macOS-local
+          path: dist/local/*-local.dmg
+          if-no-files-found: error
 
   build-windows:
     name: Build Windows
@@ -67,11 +59,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pyinstaller
+          pip install pyinstaller==6.22.3
+
+      - name: Test application
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest discover -s tests -p "test_*.py"
 
       - name: Build .exe
-        run: |
-          pyinstaller --noconfirm --onedir --windowed --name "xFRAME808" --collect-all imageio_ffmpeg main.py
+        shell: cmd
+        run: scripts\build_win.bat
 
       - name: Package ZIP
         shell: pwsh
