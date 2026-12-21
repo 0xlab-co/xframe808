@@ -20,7 +20,7 @@ class PackagingTests(unittest.TestCase):
         self.assertIsNone(settings.app_identity)
         self.assertIsNone(settings.installer_identity)
         self.assertIsNone(settings.profile)
-        self.assertEqual(settings.output, Path("local/xFRAME808-3.5.1-arm64-local.dmg"))
+        self.assertEqual(settings.output, Path("local/xFRAME808-3.5.2-arm64-local.dmg"))
 
     def test_release_modes_require_explicit_consistent_credentials(self):
         for mode in ("release-dmg", "release-pkg"):
@@ -34,10 +34,10 @@ class PackagingTests(unittest.TestCase):
 
     def test_dmg_does_not_need_an_installer_certificate(self):
         dmg = mac.settings(["release-dmg"], {**ENV, "MAC_INSTALLER_IDENTITY": ""})
-        self.assertEqual(dmg.output, Path("release/xFRAME808-3.5.1-arm64.dmg"))
+        self.assertEqual(dmg.output, Path("release/xFRAME808-3.5.2-arm64.dmg"))
         self.assertIsNone(dmg.installer_identity)
         pkg = mac.settings(["release-pkg"], ENV)
-        self.assertEqual(pkg.output, Path("release/xFRAME808-3.5.1-arm64.pkg"))
+        self.assertEqual(pkg.output, Path("release/xFRAME808-3.5.2-arm64.pkg"))
         self.assertEqual(pkg.installer_identity, INSTALLER)
 
     def test_only_an_accepted_apple_response_passes(self):
@@ -138,4 +138,4 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(result.app_identity, APP)
             self.assertIsNone(result.installer_identity)
             self.assertIsNone(result.profile)
-            self.assertEqual(result.output, Path("internal/xFRAME808-3.5.1-macOS-arm64-signed.dmg"))
+            self.assertEqual(result.output, Path("internal/xFRAME808-3.5.2-macOS-arm64-signed.dmg"))

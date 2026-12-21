@@ -154,9 +154,7 @@ class TextPanel(QFrame):
         self.family.clear()
         options = font_choices(QFontDatabase.families())
         for title, name in options:
-            self.family.addItem(title if name else title+"（未安裝）", name)
-            if not name:
-                self.family.model().item(self.family.count()-1).setEnabled(False)
+            self.family.addItem(title, name)
         for name in self._local:
             if self.family.findData(name) < 0:
                 self.family.addItem(name, name)

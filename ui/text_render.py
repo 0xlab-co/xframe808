@@ -57,8 +57,8 @@ def font_choices(families):
             groups["激燃體"].append(name)
     options = [(NOTO, NOTO)]
     for label, names in groups.items():
-        if names or label != "jf 金萱那提":
-            options.append((label, names[0] if names else None))
+        if names:
+            options.append((label, names[0]))
             options.extend((name, name) for name in names[1:])
     return options
 

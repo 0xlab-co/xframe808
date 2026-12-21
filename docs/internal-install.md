@@ -1,12 +1,12 @@
-# xFRAME808 3.5.1 公司內部安裝說明
+# xFRAME808 3.5.2 公司內部安裝說明
 
 請從公司指定來源取得其中一份檔案。程式已附圖片和影片處理工具，兩個平台都不必另裝 Python、FFmpeg 或 Wine。
 
 | 電腦 | 選擇的檔案 |
 | --- | --- |
-| Apple 晶片 Mac，macOS 13 以上 | `xFRAME808-3.5.1-macOS-arm64-signed.dmg` |
-| Windows 10 1809 以上或 Windows 11，x64 | `xFRAME808-3.5.1-Windows-x64-Setup.exe` |
-| 同上，想直接從資料夾使用 | `xFRAME808-3.5.1-Windows-x64-Portable.zip` |
+| Apple 晶片 Mac，macOS 13 以上 | `xFRAME808-3.5.2-macOS-arm64-signed.dmg` |
+| Windows 10 1809 以上或 Windows 11，x64 | `xFRAME808-3.5.2-Windows-x64-Setup.exe` |
+| 同上，想直接從資料夾使用 | `xFRAME808-3.5.2-Windows-x64-Portable.zip` |
 
 ## Mac
 
@@ -42,7 +42,7 @@
 ### 字型選擇
 
 - **Noto Sans TC** 內附繁體中文字型，支援九個字重，不用連網或另行安裝。[字型來源與授權](https://github.com/google/fonts/tree/3be1884c48c3e45b52ecc725676a08f87776373e/ofl/notosanstc)
-- **jf 金萱、jf 金萱那提、激燃體** 讀取電腦已安裝的字型，各自顯示可用的字重與樣式。金萱與金萱那提為不同字型。若顯示「未安裝」，可在取得授權後安裝並重開程式，或從字型選單選「載入字型檔…」，選擇有授權的 TTF、OTF 或 TTC，在本次工作階段使用。
+- **jf 金萱、jf 金萱那提、激燃體** 讀取電腦已安裝的字型，各自顯示可用的字重與樣式。金萱與金萱那提為不同字型。選單只列出可用字型。若要新增，請安裝有授權的字型後重開程式，或點選「載入字型檔」，在本次工作階段使用 TTF、OTF 或 TTC。
 - 本機字型檔不會上傳或放入輸出檔。成品中的文字已轉成像素，收件人觀看圖片與影片不需要裝字型。依 [justfont 通用授權](https://store.justfont.com/universal-contract)，將字型檔內嵌到 App 須另外取得嵌入式授權。
 
 ### 春日香氛祭範例

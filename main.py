@@ -10,7 +10,7 @@ from ui.main_window import MainWindow
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("xFRAME808")
-    app.setApplicationVersion("3.5.1")
+    app.setApplicationVersion("3.5.2")
     app.setWindowIcon(QIcon(str(theme.ASSETS / "xframe.png")))
     app.setStyleSheet(theme.build_global_stylesheet())
     window = MainWindow()

@@ -51,13 +51,24 @@ class TextTests(unittest.TestCase):
         self.assertEqual(options["jf 金萱"], "jf-jinxuan-3.1")
         self.assertEqual(options["jf 金萱那提"], "jf-jinxuanlatte-2.1")
         self.assertEqual(options["激燃體"], "burnfont-1.3")
-        self.assertIsNone(dict(font_choices([]))["激燃體"])
+        self.assertEqual(font_choices([]), [("Noto Sans TC", "Noto Sans TC")])
         for family in ("jf-jinxuanlatte-2.1", "burnfont-1.3"):
             if family in QFontDatabase.families():
                 for style in QFontDatabase.styles(family):
                     f = make_font(TextLayer(family=family, style=style))
                     self.assertEqual(QRawFont.fromFont(f).familyName(), family)
                     self.assertEqual(f.italic(), "Italic" in style)
+
+    def test_latte_only_does_not_offer_the_uninstalled_original(self):
+        from ui.text_render import font_choices
+        installed = ["jf-jinxuanlatte-2.1", "burnfont-1.3"]
+        self.assertEqual(font_choices(installed), [
+            ("Noto Sans TC", "Noto Sans TC"),
+            ("jf 金萱那提", "jf-jinxuanlatte-2.1"),
+            ("激燃體", "burnfont-1.3"),
+        ])
+        installed.append("jf-jinxuan-3.1")
+        self.assertIn(("jf 金萱", "jf-jinxuan-3.1"), font_choices(installed))
 
     def test_windows_font_aliases_do_not_hide_real_styles(self):
         from ui.text_render import font_choices

@@ -120,13 +120,9 @@ class ChoicePage(QWidget):
         layout.addLayout(header)
         layout.addSpacing(4)
         sample_text = (" ".join(layer.text.split()) or "春日香氛祭 85")[:9]
-        indices = list(range(combo.count()))
-        if kind == "font":
-            indices.sort(key=lambda i: (combo.itemData(i) == LOAD, combo.itemData(i) is None))
-        for i in indices:
+        for i in range(combo.count()):
             data = combo.itemData(i)
-            enabled = combo.model().item(i).isEnabled()
-            name = combo.itemText(i).removesuffix("（未安裝）")
+            name = combo.itemText(i)
             if kind == "font" and data == LOAD:
                 row = button("  載入字型檔", "從電腦載入字型檔", lambda checked=False, n=i: self.chosen.emit(n))
                 row.setIcon(icon("folder", 17, theme.ACCENT))
@@ -135,14 +131,13 @@ class ChoicePage(QWidget):
                 layout.addSpacing(8)
             else:
                 row = QPushButton()
-                row.setEnabled(enabled)
                 row.setAccessibleName(combo.itemText(i))
                 row.setToolTip(combo.itemText(i))
                 row.setCheckable(True)
                 row.setChecked(i == combo.currentIndex())
                 row.setAutoExclusive(True)
-                row.setCursor(Qt.CursorShape.PointingHandCursor if enabled else Qt.CursorShape.ArrowCursor)
-                height = 66 if kind == "font" and enabled else 44
+                row.setCursor(Qt.CursorShape.PointingHandCursor)
+                height = 66 if kind == "font" else 44
                 row.setFixedHeight(height)
                 row.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
                 row.setStyleSheet(f"""
@@ -154,7 +149,7 @@ class ChoicePage(QWidget):
                 line = QHBoxLayout(row)
                 line.setContentsMargins(12, 0, 12, 0)
                 line.setSpacing(12)
-                if kind == "font" and enabled:
+                if kind == "font":
                     styles = QFontDatabase.styles(data)
                     style = layer.style if data == layer.family else (
                         "Regular" if data == NOTO or "Regular" in styles else
@@ -181,14 +176,11 @@ class ChoicePage(QWidget):
                     line.addWidget(_sample_label(_sample(layer, sample_text, layer.family, data, 17, theme.TEXT_PRIMARY)), 3)
                 else:
                     line.addWidget(label(name, 14, 500), 1)
-                if not enabled:
-                    line.addWidget(label("未安裝", 12, 400, theme.TEXT_SECONDARY))
-                else:
-                    mark = QLabel()
-                    mark.setFixedSize(20, 20)
-                    if row.isChecked():
-                        mark.setPixmap(icon("check", 19, theme.ACCENT).pixmap(19, 19))
-                    line.addWidget(mark)
+                mark = QLabel()
+                mark.setFixedSize(20, 20)
+                if row.isChecked():
+                    mark.setPixmap(icon("check", 19, theme.ACCENT).pixmap(19, 19))
+                line.addWidget(mark)
                 for child in row.findChildren(QLabel):
                     child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
                 row.clicked.connect(lambda checked=False, n=i: self.chosen.emit(n))

@@ -68,12 +68,13 @@ class PickerTests(unittest.TestCase):
         self.assertEqual(p.current.color, initial)
         self.assertEqual(page.hex_input.text(), initial.upper())
 
-    def test_font_list_disables_missing_font_and_escape_restores_selection(self):
+    def test_font_list_only_has_usable_entries_and_escape_restores_selection(self):
         p = self.panel
         original = p.current.family
         page = self.open(p.family)
         for i, row in page.rows.items():
-            self.assertEqual(row.isEnabled(), p.family.itemData(i) is not None)
+            self.assertTrue(row.isEnabled())
+            self.assertIsNotNone(p.family.itemData(i))
         QTest.keyClick(page.rows[p.family.currentIndex()], Qt.Key.Key_Escape)
         self.app.processEvents()
         self.assertIsNone(p.page)

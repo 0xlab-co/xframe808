@@ -1,4 +1,4 @@
-# xFRAME808 3.5.1
+# xFRAME808 3.5.2
 
 桌面商品套框工具。可選單一圖片、影片或資料夾，加入文字、前景套框與後景底圖，再將成品存到指定位置。此版本從 v3.4.0 延伸，供公司內部測試。請依實際交付檔案確認簽章和公證狀態。
 
@@ -35,7 +35,7 @@
 ### 字型選擇
 
 - **Noto Sans TC** 內附繁體中文字型，支援九個字重，不用連網或另行安裝。[字型來源與授權](https://github.com/google/fonts/tree/3be1884c48c3e45b52ecc725676a08f87776373e/ofl/notosanstc)
-- **jf 金萱、jf 金萱那提、激燃體** 讀取電腦已安裝的字型，各自顯示可用的字重與樣式。金萱與金萱那提為不同字型。若顯示「未安裝」，可在取得授權後安裝並重開程式，或從字型選單選「載入字型檔…」，選擇有授權的 TTF、OTF 或 TTC，在本次工作階段使用。
+- **jf 金萱、jf 金萱那提、激燃體** 讀取電腦已安裝的字型，各自顯示可用的字重與樣式。金萱與金萱那提為不同字型。選單只列出可用字型。若要新增，請安裝有授權的字型後重開程式，或點選「載入字型檔」，在本次工作階段使用 TTF、OTF 或 TTC。
 - 本機字型檔不會上傳或放入輸出檔。成品中的文字已轉成像素，收件人觀看圖片與影片不需要裝字型。依 [justfont 通用授權](https://store.justfont.com/universal-contract)，將字型檔內嵌到 App 須另外取得嵌入式授權。
 
 ## 輸出與限制
@@ -62,8 +62,8 @@ macOS 建置、簽署和公證請參考 [docs/macos.md](docs/macos.md)。在 Win
 ```powershell
 python -m pip install pyinstaller==6.22.3
 .\scripts\build_win.bat
-python scripts/build_windows_internal.py --stage dist/xFRAME808 --output dist/xFRAME808-3.5.1-Windows-x64-Setup.exe
-Compress-Archive -Path dist/xFRAME808 -DestinationPath dist/xFRAME808-3.5.1-Windows-x64-Portable.zip
+python scripts/build_windows_internal.py --stage dist/xFRAME808 --output dist/xFRAME808-3.5.2-Windows-x64-Setup.exe
+Compress-Archive -Path dist/xFRAME808 -DestinationPath dist/xFRAME808-3.5.2-Windows-x64-Portable.zip
 ```
 
 建置前請確認輸出資料夾沒有額外檔案。NSIS 依照安裝清單逐一移除檔案，保留使用者另加的檔案。既有的 GitHub Actions 發行流程仍使用 Inno Setup 6，Mac 作業只產生本機測試用的 DMG。
