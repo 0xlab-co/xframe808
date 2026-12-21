@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "xFRAME808"
 IDENTIFIER = "com.0xlab.xframe808"
-VERSION = "3.5.2"
+VERSION = "3.5.3"
 
 
 @dataclass(frozen=True)
@@ -62,6 +62,7 @@ def check_notary_response(response: str) -> None:
 
 def check_assets(source: Path, bundled: Path) -> None:
     for name in ("Rubik-Latin.ttf", "Rubik-OFL.txt", "xframe.icns", "xframe.png",
+                 "xframe.svg", "xframe.ico",
                  "fonts/NotoSansTC-Variable.ttf", "fonts/OFL.txt"):
         if not (source / name).is_file():
             raise ValueError(f"Required asset missing: {name}")

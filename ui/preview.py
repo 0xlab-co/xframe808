@@ -4,44 +4,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QPointF, QRectF, QSizeF, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from core.compositor import IDENTITY_TRANSFORM, LayerTransform
 from ui import theme
 from ui.thumbnail_strip import ThumbnailStrip
 from ui.widgets import TransformPanel
-
-
-def _draw_photos(painter: QPainter, area: QRectF) -> None:
-    """A small stack of paper prints, used only before a preview is available."""
-    painter.save()
-    painter.translate(area.center())
-    scale = min(area.width() / 176, area.height() / 134, 1.0)
-    painter.scale(scale, scale)
-    painter.setPen(Qt.PenStyle.NoPen)
-    for angle, x, color in ((-13, -16, theme.PINK), (12, 16, theme.GREEN)):
-        painter.save()
-        painter.translate(x, -4)
-        painter.rotate(angle)
-        painter.setBrush(QColor(color))
-        painter.drawRoundedRect(QRectF(-58, -43, 116, 86), 12, 12)
-        painter.restore()
-    painter.translate(0, 10)
-    painter.setBrush(QColor(theme.BG_BASE))
-    painter.drawRoundedRect(QRectF(-62, -47, 124, 94), 13, 13)
-    image = QPainterPath()
-    image.addRoundedRect(QRectF(-54, -39, 108, 78), 7, 7)
-    painter.setClipPath(image)
-    painter.fillPath(image, QColor(theme.BLUE))
-    painter.drawEllipse(QRectF(13, -28, 20, 20))
-    hill = QPainterPath()
-    hill.addEllipse(QRectF(-95, -5, 132, 108))
-    painter.fillPath(hill, QColor(theme.GREEN))
-    hill = QPainterPath()
-    hill.addEllipse(QRectF(-21, 6, 126, 106))
-    painter.fillPath(hill, QColor(theme.ACCENT))
-    painter.restore()
 
 
 class _Canvas(QWidget):
@@ -51,6 +21,7 @@ class _Canvas(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._art = QSvgRenderer(str(theme.ASSETS / "xframe.svg"), self)
         self._sampling = False
         self.text_boxes = []
         self._selected = -1
@@ -193,7 +164,13 @@ class _Canvas(QWidget):
         gap = 16 if art_height else 0
         y = (self.height() - text_height - art_height - gap) / 2
         if art_height:
-            _draw_photos(painter, QRectF(0, y, self.width(), art_height))
+            area = QRectF(0, y, self.width(), art_height)
+            photo = self._art.boundsOnElement("photos")
+            if not photo.isEmpty():
+                scale = min(area.width() / photo.width(), area.height() / photo.height(), 1.0)
+                photo.setSize(photo.size() * scale)
+                photo.moveCenter(area.center())
+                self._art.render(painter, "photos", photo)
             y += art_height + gap
         painter.setPen(QColor(theme.DANGER if self._status_error else theme.TEXT_SECONDARY))
         for line in lines:

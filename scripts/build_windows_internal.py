@@ -1,6 +1,6 @@
 """Make a per-user Windows installer from an existing x64 xFRAME808 folder.
 
-Requires Python 3.12 with Pillow and an NSIS 3 Unicode compiler with MUI2.
+Requires Python 3.12 and an NSIS 3 Unicode compiler with MUI2.
 Run from any folder. Both --stage and --output are relative to the caller.
 """
 from __future__ import annotations
@@ -14,10 +14,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from PIL import Image
-
 HERE = Path(__file__).resolve().parent
-VERSION = "3.5.2"
+VERSION = "3.5.3"
 MAIN = "xFRAME808.exe"
 UNINSTALL = "Uninstall-xFRAME808.exe"
 
@@ -104,8 +102,7 @@ def build(stage: Path, output: Path, makensis: str, replace: bool) -> None:
         scratch = Path(tmp)
         write_manifest(stage, files, scratch)
         shutil.copyfile(HERE / "windows_internal.nsi", scratch / "windows_internal.nsi")
-        with Image.open(HERE.parent / "assets" / "xframe.png") as icon:
-            icon.save(scratch / "xframe.ico", format="ICO")
+        shutil.copyfile(HERE.parent / "assets" / "xframe.ico", scratch / "xframe.ico")
         opt = "/" if sys.platform == "win32" else "-"
         args = ["INPUTCHARSET", "UTF8", "V3", "WX", f"DVERSION={VERSION}", f"DPAYLOAD={stage}"]
         command = [str(compiler), *[opt + arg if arg != "UTF8" else arg for arg in args],

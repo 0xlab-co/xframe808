@@ -1,11 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <rect x="92" y="92" width="840" height="840" rx="200" fill="#242D29"/>
-  <g transform="rotate(-12 460 480)">
-    <rect x="224" y="239" width="458" height="458" rx="87" fill="#F5D867"/>
+  <rect x="92" y="92" width="840" height="840" rx="200" fill="#EEE7DA"/>
+  <g transform="translate(512 512) scale(4.5)">
+    <g id="photos">
+      <rect x="-88" y="-67" width="176" height="134" fill="none"/>
+      <rect transform="translate(-16 -4) rotate(-13)" x="-58" y="-43" width="116" height="86" rx="12" fill="#F5B8DB"/>
+      <rect transform="translate(16 -4) rotate(12)" x="-58" y="-43" width="116" height="86" rx="12" fill="#9AAB63"/>
+      <g transform="translate(0 10)">
+        <rect x="-62" y="-47" width="124" height="94" rx="13" fill="#FBF4E6"/>
+        <rect x="-54" y="-39" width="108" height="78" rx="7" fill="#B6CAEB"/>
+        <circle cx="23" cy="-18" r="10" fill="#FBF4E6"/>
+        <!-- Trim the elliptical hills to the photo bounds for Qt SVG Tiny. -->
+        <path d="M-54 -0.9761 A66 54 0 0 1 35.8584 39 H-47 A7 7 0 0 1 -54 32Z" fill="#9AAB63"/>
+        <path d="M-16.3422 39 A63 53 0 0 1 54 6.9703 V32 A7 7 0 0 1 47 39Z" fill="#2D7158"/>
+      </g>
+    </g>
   </g>
-  <rect x="320" y="320" width="464" height="464" rx="92" fill="#FBF4E6" stroke="#242D29" stroke-width="28"/>
-  <rect x="370" y="370" width="364" height="364" rx="54" fill="#B6CAEB"/>
-  <circle cx="625" cy="471" r="55" fill="#FBF4E6"/>
-  <path d="M370 597 455 512Q477 490 502 514L722 734H424Q370 734 370 680Z" fill="#2D7158"/>
-  <path d="M475 734 662 560Q681 541 700 558L734 590V680Q734 734 680 734Z" fill="#9AAB63"/>
 </svg>

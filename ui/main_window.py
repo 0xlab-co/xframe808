@@ -162,7 +162,7 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         menu.addAction("開啟輸出資料夾", self._open_output).setEnabled(bool(self._output_row.text()))
         menu.addAction("關於 xFRAME808", lambda: QMessageBox.about(
-            self, "關於 xFRAME808", "xFRAME808  3.5.2\n\n批次為商品圖片與短片加字、套框。\n影片預覽顯示第一幀，輸出會保留原有音軌。"
+            self, "關於 xFRAME808", "xFRAME808  3.5.3\n\n批次為商品圖片與短片加字、套框。\n影片預覽顯示第一幀，輸出會保留原有音軌。"
         ))
         menu.exec(self._menu_btn.mapToGlobal(self._menu_btn.rect().bottomRight()) - QPoint(menu.sizeHint().width(), 0))
         menu.deleteLater()

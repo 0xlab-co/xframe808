@@ -1,4 +1,4 @@
-# xFRAME808 3.5.2
+# xFRAME808 3.5.3
 
 桌面商品套框工具。可選單一圖片、影片或資料夾，加入文字、前景套框與後景底圖，再將成品存到指定位置。此版本從 v3.4.0 延伸，供公司內部測試。請依實際交付檔案確認簽章和公證狀態。
 
@@ -57,13 +57,15 @@ python -m unittest discover -s tests
 python main.py
 ```
 
+App 圖示與空白預覽共用 `assets/xframe.svg`。修改圖稿時請保留 `photos` 群組，並在 Mac 上執行 `python scripts/build_icons.py`，同步更新 PNG、ICNS 和 ICO。一般打包可直接使用已產生的檔案。
+
 macOS 建置、簽署和公證請參考 [docs/macos.md](docs/macos.md)。在 Windows x64 的 PowerShell 內啟用上述環境並安裝 NSIS 3 Unicode 版。將 makensis 加入 PATH，或用 `--makensis` 指定完整路徑。從專案根目錄執行下列指令即可重建內部版。
 
 ```powershell
 python -m pip install pyinstaller==6.22.3
 .\scripts\build_win.bat
-python scripts/build_windows_internal.py --stage dist/xFRAME808 --output dist/xFRAME808-3.5.2-Windows-x64-Setup.exe
-Compress-Archive -Path dist/xFRAME808 -DestinationPath dist/xFRAME808-3.5.2-Windows-x64-Portable.zip
+python scripts/build_windows_internal.py --stage dist/xFRAME808 --output dist/xFRAME808-3.5.3-Windows-x64-Setup.exe
+Compress-Archive -Path dist/xFRAME808 -DestinationPath dist/xFRAME808-3.5.3-Windows-x64-Portable.zip
 ```
 
 建置前請確認輸出資料夾沒有額外檔案。NSIS 依照安裝清單逐一移除檔案，保留使用者另加的檔案。既有的 GitHub Actions 發行流程仍使用 Inno Setup 6，Mac 作業只產生本機測試用的 DMG。

@@ -5,7 +5,7 @@
 ; build pipeline via /DAppVersion=x.y.z so each tag stamps its own number.
 ;
 ; Local use (after running scripts\build_win.bat):
-;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=3.5.2 scripts\installer.iss
+;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=3.5.3 scripts\installer.iss
 
 #ifndef AppVersion
   #define AppVersion "0.0.0-dev"
@@ -27,6 +27,7 @@ DefaultGroupName=xFRAME808
 DisableProgramGroupPage=yes
 OutputDir=..\dist\installer
 OutputBaseFilename=xFRAME808-Windows-Setup
+SetupIconFile=..\assets\xframe.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

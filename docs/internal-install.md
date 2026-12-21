@@ -1,12 +1,12 @@
-# xFRAME808 3.5.2 公司內部安裝說明
+# xFRAME808 3.5.3 公司內部安裝說明
 
 請從公司指定來源取得其中一份檔案。程式已附圖片和影片處理工具，兩個平台都不必另裝 Python、FFmpeg 或 Wine。
 
 | 電腦 | 選擇的檔案 |
 | --- | --- |
-| Apple 晶片 Mac，macOS 13 以上 | `xFRAME808-3.5.2-macOS-arm64-signed.dmg` |
-| Windows 10 1809 以上或 Windows 11，x64 | `xFRAME808-3.5.2-Windows-x64-Setup.exe` |
-| 同上，想直接從資料夾使用 | `xFRAME808-3.5.2-Windows-x64-Portable.zip` |
+| Apple 晶片 Mac，macOS 13 以上 | `xFRAME808-3.5.3-macOS-arm64-signed.dmg` |
+| Windows 10 1809 以上或 Windows 11，x64 | `xFRAME808-3.5.3-Windows-x64-Setup.exe` |
+| 同上，想直接從資料夾使用 | `xFRAME808-3.5.3-Windows-x64-Portable.zip` |
 
 ## Mac
 
