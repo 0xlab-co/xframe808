@@ -245,7 +245,7 @@ class PreviewPane(QFrame):
         self.layer_buttons = {}
         group = QButtonGroup(self)
         self._layer_group = group
-        for key, name, glyph in (("product", "商品", "image"), ("foreground", "前景", "front"),
+        for key, name, glyph in (("foreground", "前景", "front"), ("product", "商品", "image"),
                                  ("background", "後景", "layers")):
             btn = self._choice(name, "調整" + name + "的位置與大小", glyph,
                                lambda checked=False, key=key: self.layer_selected.emit(key))

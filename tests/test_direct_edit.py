@@ -119,6 +119,23 @@ class DirectEditTests(unittest.TestCase):
         self.pane.reset_button.click()
         self.assertTrue(self.w._current_product_transform().is_identity)
 
+    def test_preview_layer_buttons_select_front_to_back(self):
+        self.w._set_layer_selection("background", self.b)
+        self.w._set_layer_selection("foreground", self.b)
+        self.w._update_state()
+        self.app.processEvents()
+        buttons = sorted(self.pane.layer_buttons.values(), key=lambda b: b.x())
+        self.assertEqual([b.text() for b in buttons], ["前景", "商品", "後景"])
+        for button, key in zip(buttons, ("foreground", "product", "background")):
+            self.assertTrue(button.isVisible())
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            self.assertTrue(button.isChecked())
+            self.assertEqual(self.canvas.active, key)
+            self.pane.crop_button.click()
+            self.assertEqual(self.pane._crop_heading.text(), "裁切" + button.text())
+            self.pane.cancel_button.click()
+            self.app.processEvents()
+
     def test_layers_move_independently_and_fit_to_new_ratio(self):
         self.w._set_layer_selection("background", self.b)
         self.w._set_layer_selection("foreground", self.b)

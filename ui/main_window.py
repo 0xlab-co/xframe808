@@ -3,8 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QKeySequence
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFileDialog,
@@ -90,12 +90,8 @@ class MainWindow(QMainWindow):
         self.resize(1192, 794)
         central = QWidget()
         self.setCentralWidget(central)
-        root = QVBoxLayout(central)
-        root.setContentsMargins(28, 20, 28, 24)
-        root.setSpacing(18)
-        root.addLayout(self._build_header())
-
-        body = QHBoxLayout()
+        body = QHBoxLayout(central)
+        body.setContentsMargins(28, 20, 28, 24)
         body.setSpacing(18)
         self._sidebar = self._build_sidebar()
         body.addWidget(self._sidebar)
@@ -116,7 +112,8 @@ class MainWindow(QMainWindow):
             self._on_apply_product_transform_to_all
         )
         body.addWidget(self._preview, 1)
-        root.addLayout(body, 1)
+        self._open_shortcut = QShortcut(QKeySequence.StandardKey.Open, self)
+        self._open_shortcut.activated.connect(self._browse_input)
         self._preview_timer = QTimer(self)
         self._preview_timer.setSingleShot(True)
         self._preview_timer.setInterval(40)
@@ -129,41 +126,23 @@ class MainWindow(QMainWindow):
         self._update_state()
 
     def _build_header(self):
-        head = QHBoxLayout()
-        head.setSpacing(12)
-        name = QVBoxLayout()
-        name.setSpacing(0)
-        eyebrow = label("xFRAME808", 13, 600, theme.ACCENT)
-        name.addWidget(eyebrow)
-        name.addWidget(label("商品套框", 32, 600))
-        head.addLayout(name)
-        head.addStretch(1)
-        self._add_btn = button("", "加入商品檔案或資料夾", self._browse_input)
-        self._menu_btn = button("", "更多工具", self._show_tools)
-        for btn, glyph, tone in ((self._add_btn, "plus", theme.YELLOW), (self._menu_btn, "more", theme.BG_PANEL)):
-            btn.setFixedSize(44, 44)
-            btn.setIcon(icon(glyph, 22))
-            btn.setIconSize(QSize(22, 22))
-            btn.setStyleSheet(f"""
-                QPushButton {{ border-radius: 22px; background: {tone}; padding: 0; min-height: 40px; }}
-                QPushButton:hover {{ border-color: {theme.BORDER_STRONG}; }}
-                QPushButton:focus {{ border-color: {theme.ACCENT}; }}
-            """)
-            head.addWidget(btn)
-        self._add_btn.setShortcut(QKeySequence.StandardKey.Open)
-        return head
+        header = QVBoxLayout()
+        header.setSpacing(0)
+        self._brand = label("", 13, 600, theme.ACCENT)
+        self._brand.setTextFormat(Qt.TextFormat.RichText)
+        self._brand.setText(f'<a href="about" style="color: {theme.ACCENT}; text-decoration: none;">xFRAME808</a>')
+        self._brand.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse |
+                                            Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self._brand.setAccessibleName("關於 xFRAME808")
+        self._brand.setToolTip("關於 xFRAME808")
+        self._brand.linkActivated.connect(self._show_about)
+        header.addWidget(self._brand, 0, Qt.AlignmentFlag.AlignLeft)
+        header.addWidget(label("商品套框", 32, 600))
+        return header
 
-    def _show_tools(self):
-        menu = QMenu(self)
-        menu.addAction("選擇商品檔案", lambda: self._choose_source(False))
-        menu.addAction("選擇商品資料夾", lambda: self._choose_source(True))
-        menu.addSeparator()
-        menu.addAction("開啟輸出資料夾", self._open_output).setEnabled(bool(self._output_row.text()))
-        menu.addAction("關於 xFRAME808", lambda: QMessageBox.about(
-            self, "關於 xFRAME808", "xFRAME808  3.6.0\n\n批次為商品圖片與短片加字、套框。\n影片預覽顯示第一幀，輸出會保留原有音軌。"
-        ))
-        menu.exec(self._menu_btn.mapToGlobal(self._menu_btn.rect().bottomRight()) - QPoint(menu.sizeHint().width(), 0))
-        menu.deleteLater()
+    def _show_about(self):
+        QMessageBox.about(self, "關於 xFRAME808",
+                          "xFRAME808  3.6.1\n\n批次為商品圖片與短片加字、套框。\n影片預覽顯示第一幀，輸出會保留原有音軌。")
 
     def _open_output(self):
         path = self._output_row.text()
@@ -176,6 +155,7 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(side)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(14)
+        layout.addLayout(self._build_header())
         tabs = QFrame()
         tabs.setStyleSheet(f"QFrame {{ background: {theme.BG_PANEL}; border-radius: 22px; }}")
         tab_row = QHBoxLayout(tabs)
@@ -359,6 +339,13 @@ class MainWindow(QMainWindow):
         card, layout, heading = self._card("輸出設定")
         self._status_pill_label = label("", 12, 500, theme.SUCCESS)
         heading.addWidget(self._status_pill_label)
+        self._open_folder = button("開啟資料夾", "開啟輸出資料夾", self._open_output)
+        self._open_folder.setStyleSheet(f"""
+            QPushButton {{ color: {theme.ACCENT}; background: transparent; font-size: 12px;
+                          padding: 0 4px; min-height: 20px; border-radius: 10px; }}
+            QPushButton:hover {{ background: {theme.BG_BASE}; }}
+        """)
+        heading.addWidget(self._open_folder)
         self._output_row = PathRow("輸出資料夾", "選擇儲存位置", "folder", theme.BG_BASE)
         self._output_row.browse_requested.connect(self._browse_output)
         layout.addWidget(self._output_row)
@@ -423,8 +410,7 @@ class MainWindow(QMainWindow):
 
     def _crop_mode_changed(self, cropping):
         self._sidebar.setEnabled(not cropping)
-        self._add_btn.setEnabled(not cropping)
-        self._menu_btn.setEnabled(not cropping)
+        self._open_shortcut.setEnabled(not cropping and not self._processing)
         self._enable_export()
 
     def _on_image_changed(self, key, transform, commit):
@@ -620,12 +606,9 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         menu.addAction("選擇商品檔案", lambda: self._choose_source(False))
         menu.addAction("選擇商品資料夾", lambda: self._choose_source(True))
-        anchor = self.sender()
-        if anchor is self._input_row:
-            pos = anchor.mapToGlobal(anchor.rect().bottomLeft())
-        else:
-            pos = self._add_btn.mapToGlobal(self._add_btn.rect().bottomRight()) - QPoint(menu.sizeHint().width(), 0)
-        menu.exec(pos)
+        # The shortcut also works on the text tab and with the source row scrolled away.
+        anchor = self._input_row if not self._input_row.visibleRegion().isEmpty() else self._media_tab
+        menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
         menu.deleteLater()
 
     def _choose_source(self, folder: bool):
@@ -683,6 +666,7 @@ class MainWindow(QMainWindow):
     def _enable_export(self):
         if self._processing:
             return
+        self._open_folder.setVisible(bool(self._output_row.text()))
         self._text.canvas_available = self._preview_valid
         valid = (self._preview_valid and bool(self._products) and bool(self._output_row.text())
                  and self._text.page is None and not self._preview.cropping)
@@ -777,11 +761,12 @@ class MainWindow(QMainWindow):
     def _set_processing(self, running: bool, total: int = 0):
         self._processing = running
         self._preview.workspace.setEnabled(not running)
+        self._open_shortcut.setEnabled(not running and not self._preview.cropping)
         for control in (self._bg_row, self._fg_row, self._input_row, self._output_row,
                         self._bg_transform_panel, self._fg_transform_panel,
                         self._preview.product_panel(), self._preview._thumbnails,
                         self._text, self._text_tab, self._media_tab, self._preview._canvas,
-                        self._add_btn, self._menu_btn, *self._preset_button_refs.values()):
+                        self._open_folder, self._brand, *self._preset_button_refs.values()):
             control.setEnabled(not running)
         self._progress_box.setVisible(running)
         if running:

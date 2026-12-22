@@ -2,12 +2,14 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PIL import Image
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 
 from core.compositor import LayerTransform
 from ui import theme
@@ -61,11 +63,61 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.w._current_preset_id, "3:4")
         self.w._set_processing(True, 3)
         self.assertFalse(self.w._preview._thumbnails.isEnabled())
-        self.assertFalse(self.w._add_btn.isEnabled())
-        self.assertFalse(self.w._menu_btn.isEnabled())
+        self.assertFalse(self.w._input_row.isEnabled())
+        self.assertFalse(self.w._open_shortcut.isEnabled())
+        self.assertFalse(self.w._open_folder.isEnabled())
         self.assertTrue(self.w._action_btn.isEnabled())
         self.w._set_processing(False)
-        self.assertTrue(self.w._add_btn.isEnabled())
+        self.assertTrue(self.w._input_row.isEnabled())
+        self.assertTrue(self.w._open_shortcut.isEnabled())
+
+    def test_source_menu_only_in_sidebar_with_open_shortcut(self):
+        self.w.show()
+        self.w.activateWindow()
+        self.app.processEvents()
+        buttons = [b.accessibleName() for b in self.w.findChildren(QPushButton)]
+        self.assertNotIn("加入商品檔案或資料夾", buttons)
+        self.assertNotIn("更多工具", buttons)
+        with patch("ui.main_window.QMenu") as menu:
+            self.w._input_row.click()
+            self.assertEqual([call.args[0] for call in menu.return_value.addAction.call_args_list],
+                             ["選擇商品檔案", "選擇商品資料夾"])
+            seq = QKeySequence(QKeySequence.StandardKey.Open)
+            QTest.keySequence(self.w, seq)
+            self.w._text_tab.click()
+            self.app.processEvents()
+            QTest.keySequence(self.w, seq)
+            self.assertEqual(menu.return_value.exec.call_count, 3)
+            self.assertTrue(self.w._text_tab.isChecked())
+            self.w._set_processing(True, 2)
+            QTest.keySequence(self.w, seq)
+            self.assertEqual(menu.return_value.exec.call_count, 3)
+            self.w._set_processing(False)
+
+    def test_output_link_and_about_remain_reachable_without_header_tools(self):
+        self.w.show()
+        self.app.processEvents()
+        self.assertTrue(self.w._open_folder.isVisible())
+        with patch("ui.main_window.QDesktopServices.openUrl") as open_url:
+            self.w._open_folder.click()
+            self.assertEqual(Path(open_url.call_args.args[0].toLocalFile()), self.root)
+        self.w._output_row.clear()
+        self.w._update_state()
+        self.assertFalse(self.w._open_folder.isVisible())
+        with patch("ui.main_window.QMessageBox.about") as about:
+            self.w._brand.linkActivated.emit("about")
+            self.assertEqual(about.call_args.args[1], "關於 xFRAME808")
+            self.assertIn("3.6.1", about.call_args.args[2])
+
+    def test_source_shortcut_disabled_during_crop(self):
+        self.w._input_row.clear()
+        self.w._reload_product_list()
+        self.w._update_state()
+        self.w._preview.start_crop()
+        self.assertTrue(self.w._preview.cropping)
+        self.assertFalse(self.w._open_shortcut.isEnabled())
+        self.w._preview.finish_crop(False)
+        self.assertTrue(self.w._open_shortcut.isEnabled())
 
     def test_selecting_valid_file_then_removing_layer(self):
         p = self.products / ("春季商品" * 14 + ".png")
@@ -186,3 +238,16 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(self.w._action_btn.isEnabled())
         with Image.open(self.root / "品項_套框.png") as result:
             self.assertEqual(result.convert("RGB").tobytes(), expected)
+
+    def test_preview_occupies_the_former_header_space(self):
+        self.w.show()
+        for width, height in ((960, 640), (1192, 794), (1280, 930)):
+            with self.subTest(size=(width, height)):
+                self.w.resize(width, height)
+                self.app.processEvents()
+                preview = self.w._preview
+                self.assertEqual(preview.y(), self.w._sidebar.y())
+                self.assertEqual(preview.height(), self.w._sidebar.height())
+                self.assertEqual(preview.height(), height - 44)
+                self.assertLess(preview.y(), self.w._media_tab.mapTo(self.w, self.w._media_tab.rect().topLeft()).y())
+                self.assertGreaterEqual(preview.width(), width - 442)

@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "xFRAME808"
 IDENTIFIER = "com.0xlab.xframe808"
-VERSION = "3.6.0"
+VERSION = "3.6.1"
 
 
 @dataclass(frozen=True)
