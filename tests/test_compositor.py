@@ -7,7 +7,6 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from core.compositor import (
-    BOX_PADDING,
     IDENTITY_TRANSFORM,
     LayerTransform,
     batch_composite,
@@ -63,7 +62,8 @@ class CompositorTests(unittest.TestCase):
         product_path = self.make_image("product.png", (100, 100), (0, 255, 0, 255))
         background = Image.new("RGBA", preset.canvas_size, (255, 0, 0, 255))
 
-        result = build_composite("1:1", product_path, background=background)
+        result = build_composite("1:1", product_path, background=background,
+                                 product_transform=LayerTransform(mode="safe"))
 
         left, top, right, bottom = preset.safe_box
         center = ((left + right) // 2, (top + bottom) // 2)
@@ -76,7 +76,8 @@ class CompositorTests(unittest.TestCase):
         product_path = self.make_image("product.png", (100, 100), (0, 255, 0, 255))
         foreground = Image.new("RGBA", preset.canvas_size, (0, 0, 255, 128))
 
-        result = build_composite("1:1", product_path, foreground=foreground)
+        result = build_composite("1:1", product_path, foreground=foreground,
+                                 product_transform=LayerTransform(mode="safe"))
 
         left, top, right, bottom = preset.safe_box
         center = ((left + right) // 2, (top + bottom) // 2)
@@ -100,6 +101,7 @@ class CompositorTests(unittest.TestCase):
             product_path,
             background=background,
             foreground=foreground,
+            product_transform=LayerTransform(mode="safe"),
         )
 
         left, top, right, bottom = preset.safe_box
@@ -113,11 +115,11 @@ class CompositorTests(unittest.TestCase):
             composite_pixel((0, 255, 0, 255), (0, 0, 255, 128)),
         )
 
-    def test_load_layer_rejects_wrong_ratio(self):
+    def test_load_layer_retains_original_ratio_for_placement(self):
         background_path = self.make_image("wrong_ratio.png", (100, 50), (255, 0, 0, 255))
 
-        with self.assertRaisesRegex(ValueError, "後景底圖比例不符合 1:1"):
-            load_layer(background_path, "1:1", "後景底圖")
+        background = load_layer(background_path, "1:1", "後景底圖")
+        self.assertEqual(background.size, (100, 50))
 
     def test_remove_edge_connected_near_white_preserves_internal_white(self):
         image = Image.new("RGBA", (7, 7), (255, 255, 255, 255))
@@ -137,7 +139,7 @@ class CompositorTests(unittest.TestCase):
 
         assert foreground is not None
         self.assertEqual(foreground.getpixel((5, 5))[3], 0)
-        self.assertEqual(foreground.getpixel((540, 540)), (255, 0, 0, 255))
+        self.assertEqual(foreground.getpixel((50, 50)), (255, 0, 0, 255))
 
     def test_load_layer_accepts_crop_box_from_wrong_ratio_image(self):
         background_path = self.make_image("wide.png", (200, 100), (255, 0, 0, 255))
@@ -145,7 +147,7 @@ class CompositorTests(unittest.TestCase):
         background = load_layer(background_path, "1:1", "後景底圖", crop_box=(50, 0, 150, 100))
 
         assert background is not None
-        self.assertEqual(background.size, (1080, 1080))
+        self.assertEqual(background.size, (100, 100))
         self.assertEqual(background.getpixel((12, 12)), (255, 0, 0, 255))
 
     def test_build_composite_frame_matches_build_composite(self):
@@ -218,17 +220,14 @@ class CompositorTests(unittest.TestCase):
         self.assertEqual(output_path.name, "single_套框.png")
         self.assertTrue(output_path.exists())
 
-    def test_transparent_product_is_cropped_before_scaling(self):
+    def test_product_can_be_manually_trimmed_before_scaling(self):
         preset = get_layout_preset("1:1")
         product_path = self.make_product_with_transparent_border("bordered_product.png")
         background = Image.new("RGBA", preset.canvas_size, (255, 255, 255, 255))
 
-        result = build_composite("1:1", product_path, background=background)
-
-        left, top, right, bottom = preset.safe_box
-        sample_x = left + BOX_PADDING + 10
-        sample_y = (top + bottom) // 2
-        self.assertEqual(result.getpixel((sample_x, sample_y)), (0, 255, 0, 255))
+        result = build_composite("1:1", product_path, background=background,
+                                 product_transform=LayerTransform(crop=(0.25, 0.25, 0.75, 0.75)))
+        self.assertEqual(result.getpixel((0, 540)), (0, 255, 0, 255))
 
     def test_flatten_on_white_removes_transparent_output(self):
         image = Image.new("RGBA", (4, 4), (0, 0, 255, 128))
@@ -245,7 +244,8 @@ class CompositorTests(unittest.TestCase):
         product_path = self.make_image("product.png", (100, 100), (0, 255, 0, 255))
         background = Image.new("RGBA", preset.canvas_size, (0, 0, 0, 0))
 
-        result = build_composite("1:1", product_path, background=background)
+        result = build_composite("1:1", product_path, background=background,
+                                 product_transform=LayerTransform(mode="safe"))
 
         left, top, right, bottom = preset.safe_box
         center = ((left + right) // 2, (top + bottom) // 2)
@@ -317,6 +317,7 @@ class CompositorTests(unittest.TestCase):
                 output_dir,
                 background_path=background_path,
                 background_crop_box=(50, 0, 150, 100),
+                product_transforms={product_path: LayerTransform(mode="safe")},
             )
         )
 
@@ -330,13 +331,13 @@ class CompositorTests(unittest.TestCase):
             self.assertEqual(result.getpixel(center), (0, 255, 0, 255))
 
 
-    def test_layer_transform_identity_matches_legacy(self):
+    def test_layer_transform_identity_matches_default(self):
         preset = get_layout_preset("1:1")
         product_path = self.make_product_with_transparent_border("product.png")
         background = Image.new("RGBA", preset.canvas_size, (255, 0, 0, 255))
         foreground = Image.new("RGBA", preset.canvas_size, (0, 0, 255, 64))
 
-        legacy = build_composite(
+        default = build_composite(
             "1:1", product_path, background=background, foreground=foreground
         )
         with_identity = build_composite(
@@ -348,7 +349,7 @@ class CompositorTests(unittest.TestCase):
             foreground_transform=IDENTITY_TRANSFORM,
             product_transform=IDENTITY_TRANSFORM,
         )
-        self.assertEqual(list(legacy.get_flattened_data()), list(with_identity.get_flattened_data()))
+        self.assertEqual(list(default.get_flattened_data()), list(with_identity.get_flattened_data()))
 
     def test_background_transform_offsets_pixels(self):
         preset = get_layout_preset("1:1")
@@ -360,6 +361,7 @@ class CompositorTests(unittest.TestCase):
             product_path,
             background=background,
             background_transform=LayerTransform(offset_x=100, offset_y=0, scale=1.0),
+            product_transform=LayerTransform(mode="safe"),
         )
         # The far-left edge, previously red, is revealed outside the shifted
         # bg → flattens to white. The original bg still shows past x=100.
@@ -379,6 +381,7 @@ class CompositorTests(unittest.TestCase):
             background=background,
             foreground=foreground,
             foreground_transform=LayerTransform(scale=0.5),
+            product_transform=LayerTransform(mode="safe"),
         )
         # Outside the centered half-sized fg → bg red remains.
         self.assertEqual(result.getpixel((10, 10)), (255, 0, 0, 255))
@@ -465,7 +468,7 @@ class CompositorTests(unittest.TestCase):
                 (preset.safe_box[0] + preset.safe_box[2]) // 2,
                 (preset.safe_box[1] + preset.safe_box[3]) // 2,
             )
-            self.assertEqual(result.getpixel((5, 5)), (255, 0, 0, 255))
+            self.assertEqual(result.getpixel((5, 5)), (0, 255, 0, 255))
             self.assertEqual(result.getpixel(center), (0, 255, 0, 255))
 
     def test_build_layer_preview_supports_layer_transforms(self):

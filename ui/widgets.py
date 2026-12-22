@@ -1,12 +1,13 @@
 """Keyboard-operable controls for the desktop workspace."""
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QSlider, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from core.compositor import IDENTITY_TRANSFORM, LayerTransform
@@ -174,6 +175,7 @@ class ActionButton(QPushButton):
 
 
 class TransformPanel(QWidget):
+    expanded = Signal()
     transform_changed = Signal(LayerTransform)
     extra_action_requested = Signal()
 
@@ -200,7 +202,7 @@ class TransformPanel(QWidget):
         body.setSpacing(4)
         self._sliders = []
         self._values = []
-        for name, low, high, val in (("水平位置", -300, 300, 0), ("垂直位置", -300, 300, 0), ("縮放", 50, 150, 100)):
+        for name, low, high, val in (("水平位置", -1080, 1080, 0), ("垂直位置", -1080, 1080, 0), ("縮放", 10, 500, 100)):
             line = QHBoxLayout()
             line.setSpacing(8)
             heading = label(name, 13)
@@ -214,9 +216,19 @@ class TransformPanel(QWidget):
             slider.valueChanged.connect(self._slider_changed)
             self._sliders.append(slider)
             line.addWidget(slider, 1)
-            value = label("", 13, 500)
-            value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            value.setFixedWidth(58)
+            value = QSpinBox()
+            value.setAccessibleName(title_zh + name + "數值")
+            value.setKeyboardTracking(False)
+            value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            value.setFixedSize(88, 30)
+            value.setSuffix("%" if name == "縮放" else " px")
+            value.setStyleSheet(f"""
+                QSpinBox {{background: {theme.BG_BASE}; border: 2px solid transparent;
+                          font-size: 13px; border-radius: 15px;}}
+                QSpinBox:focus {{border-color: {theme.ACCENT};}}
+                QSpinBox::up-button, QSpinBox::down-button {{width: 0px; height: 0px;}}
+            """)
+            value.valueChanged.connect(slider.setValue)
             self._values.append(value)
             line.addWidget(value)
             body.addLayout(line)
@@ -225,6 +237,8 @@ class TransformPanel(QWidget):
         if extra_footer_button_text:
             self._extra = button(extra_footer_button_text, "套用到全部商品", self.extra_action_requested.emit)
             actions.addWidget(self._extra)
+            legacy = button("舊版位", "使用舊版的商品安全區", self._legacy)
+            actions.addWidget(legacy)
         actions.addStretch(1)
         self._reset = button("重置", "重置" + title_zh, self._on_reset)
         actions.addWidget(self._reset)
@@ -234,6 +248,8 @@ class TransformPanel(QWidget):
 
     def _toggle_panel(self):
         self.set_collapsed(not self.is_collapsed())
+        if not self.is_collapsed():
+            self.expanded.emit()
 
     def set_collapsed(self, collapsed: bool):
         self._body.setVisible(not collapsed)
@@ -252,17 +268,22 @@ class TransformPanel(QWidget):
 
     def set_transform(self, transform: LayerTransform):
         self._suppress = True
+        self._transform = transform
         for control, value in zip(self._sliders, (transform.offset_x, transform.offset_y, round(100 * transform.scale))):
+            if control is not self._sliders[2] and abs(value) > control.maximum():
+                control.setRange(-abs(value), abs(value))
             control.setValue(value)
         self._suppress = False
         self._refresh()
 
     def _refresh(self):
         x, y, zoom = (s.value() for s in self._sliders)
-        self._transform = LayerTransform(x, y, zoom / 100)
+        self._transform = replace(self._transform, offset_x=x, offset_y=y, scale=zoom / 100)
         self._reset.setEnabled(not self._transform.is_identity)
-        for widget, text in zip(self._values, [f"{x} px", f"{y} px", f"{zoom}%"]):
-            widget.setText(text)
+        for widget, control in zip(self._values, self._sliders):
+            with QSignalBlocker(widget):
+                widget.setRange(control.minimum(), control.maximum())
+                widget.setValue(control.value())
 
     def set_extra_action_enabled(self, enabled: bool):
         if self._extra is not None:
@@ -272,6 +293,10 @@ class TransformPanel(QWidget):
         if not self._suppress:
             self._refresh()
             self.transform_changed.emit(self._transform)
+
+    def _legacy(self):
+        self.set_transform(LayerTransform(mode="safe", crop=self._transform.crop))
+        self.transform_changed.emit(self._transform)
 
     def _on_reset(self):
         self.set_transform(IDENTITY_TRANSFORM)

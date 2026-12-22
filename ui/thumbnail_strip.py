@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image
-from PySide6.QtCore import QRectF, Qt, Signal
+from PIL import Image, ImageOps
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -30,7 +30,7 @@ def _load_thumb_pixmap(path: Path) -> QPixmap | None:
         source = read_first_frame(path) if is_video_file(path) else Image.open(path)
         with source:
             source.thumbnail((THUMB_SIZE * 2, THUMB_SIZE * 2), Image.Resampling.LANCZOS)
-            rgba = source.convert("RGBA")
+            rgba = ImageOps.exif_transpose(source).convert("RGBA")
             data = rgba.tobytes()
             image = QImage(data, rgba.width, rgba.height, 4 * rgba.width, QImage.Format.Format_RGBA8888)
             return QPixmap.fromImage(image.copy())
@@ -83,7 +83,9 @@ class _Thumb(QAbstractButton):
     def __init__(self, path: Path, parent=None):
         super().__init__(parent)
         self._path = path
-        self._pixmap = _load_thumb_pixmap(path)
+        self._pixmap = None
+        self._requested = False
+        self._loaded = False
         self._is_video = is_video_file(path)
         self.setFixedSize(ITEM_WIDTH, ITEM_HEIGHT)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -112,7 +114,20 @@ class _Thumb(QAbstractButton):
         else:
             super().keyPressEvent(event)
 
+    def _load(self):
+        # A folder change or a quick scroll can hide a queued thumbnail.
+        if self.visibleRegion().isEmpty():
+            self._requested = False
+            return
+        self._pixmap = _load_thumb_pixmap(self._path)
+        self._loaded = True
+        self.update()
+
     def paintEvent(self, event):
+        # Render the selected product before decoding any offscreen siblings.
+        if not self._requested:
+            self._requested = True
+            QTimer.singleShot(0, self, self._load)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
@@ -127,7 +142,7 @@ class _Thumb(QAbstractButton):
             target.setSize(target.size().scaled(frame.size(), Qt.AspectRatioMode.KeepAspectRatio))
             target.moveCenter(frame.center())
             painter.drawPixmap(target, self._pixmap, QRectF(self._pixmap.rect()))
-        else:
+        elif self._loaded:
             icons.make_renderer("alert", theme.DANGER).render(painter, frame.adjusted(17, 17, -17, -17))
         painter.restore()
 

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from collections import deque
+from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Callable
+from typing import Callable, Literal
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from core.video import VIDEO_EXTENSIONS, is_video_file
 
@@ -19,6 +20,7 @@ SUPPORTED_EXTENSIONS = SUPPORTED_IMAGE_EXTENSIONS + VIDEO_EXTENSIONS
 ASPECT_RATIO_TOLERANCE = 0.005
 NEAR_WHITE_THRESHOLD = 245
 CropBox = tuple[int, int, int, int]
+NormalizedCrop = tuple[float, float, float, float]
 FrameProgressCallback = Callable[[int, int, str], None]
 CancelCheckCallback = Callable[[], bool]
 
@@ -28,10 +30,12 @@ class LayerTransform:
     offset_x: int = 0
     offset_y: int = 0
     scale: float = 1.0
+    mode: Literal["fit", "fill", "safe"] = "fit"
+    crop: NormalizedCrop | None = None
 
     @property
     def is_identity(self) -> bool:
-        return self.offset_x == 0 and self.offset_y == 0 and self.scale == 1.0
+        return self == IDENTITY_TRANSFORM
 
 
 IDENTITY_TRANSFORM = LayerTransform()
@@ -116,21 +120,48 @@ def get_layout_preset(preset_id: str) -> LayoutPreset:
         raise ValueError(f"不支援的輸出比例：{preset_id}") from exc
 
 
-def fit_size(size: tuple[int, int], max_size: tuple[int, int]) -> tuple[int, int]:
+def source_box(size: tuple[int, int], crop: NormalizedCrop | None = None) -> CropBox:
+    """Resolve a crop in the oriented source, keeping at least one pixel per axis."""
     width, height = size
-    max_width, max_height = max_size
-    scale = min(max_width / width, max_height / height)
-    return max(1, round(width * scale)), max(1, round(height * scale))
+    if min(width, height) <= 0:
+        raise ValueError("圖片尺寸無效。")
+    if crop is None:
+        return 0, 0, width, height
+    left, top, right, bottom = crop
+    if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+        raise ValueError("裁切範圍無效。")
+    # Round spans once. Two half-pixel edges can otherwise lose one pixel.
+    w = max(1, round((right - left) * width))
+    h = max(1, round((bottom - top) * height))
+    x = min(width - w, round(left * width))
+    y = min(height - h, round(top * height))
+    return x, y, x + w, y + h
 
 
-def crop_visible_area(image: Image.Image) -> Image.Image:
-    if image.mode != "RGBA":
-        return image
-    alpha = image.getchannel("A")
-    bbox = alpha.getbbox()
-    if bbox is None:
-        return image
-    return image.crop(bbox)
+def placement(
+    preset: LayoutPreset,
+    size: tuple[int, int],
+    transform: LayerTransform = IDENTITY_TRANSFORM,
+) -> tuple[int, int, int, int]:
+    """Return x, y, width, height in output pixels, before clipping to the canvas."""
+    left, top, right, bottom = source_box(size, transform.crop)
+    width, height = right - left, bottom - top
+    x, y = 0, 0
+    area_w, area_h = preset.canvas_size
+    if transform.mode == "safe":
+        left, top, right, bottom = preset.safe_box
+        x, y = left + BOX_PADDING, top + BOX_PADDING
+        area_w, area_h = right - left - 2 * BOX_PADDING, bottom - top - 2 * BOX_PADDING
+    elif transform.mode not in ("fit", "fill"):
+        raise ValueError("圖片置入方式無效。")
+    choose = max if transform.mode == "fill" else min
+    scale = choose(area_w / width, area_h / height) * transform.scale
+    if scale <= 0 or not isfinite(max(width, height) * scale):
+        raise ValueError("縮放比例必須為正有限值。")
+    w, h = max(1, round(width * scale)), max(1, round(height * scale))
+    x += (area_w - w) // 2 + transform.offset_x
+    y += (area_h - h) // 2 + transform.offset_y
+    return x, y, w, h
 
 
 def apply_crop_box(image: Image.Image, crop_box: CropBox) -> Image.Image:
@@ -155,20 +186,6 @@ def aspect_ratio_matches(
         return False
     actual_ratio = width / height
     return abs(actual_ratio - preset.aspect_ratio) / preset.aspect_ratio <= tolerance
-
-
-def validate_layer_image(image: Image.Image, preset: LayoutPreset, layer_name: str) -> None:
-    if aspect_ratio_matches(image.size, preset):
-        return
-    width, height = image.size
-    raise ValueError(
-        f"{layer_name}比例不符合 {preset.preset_id}。"
-        f" 目前尺寸為 {width}x{height}，請改用符合比例的圖片。"
-    )
-
-
-def normalize_layer(image: Image.Image, preset: LayoutPreset) -> Image.Image:
-    return image.convert("RGBA").resize(preset.canvas_size, Image.Resampling.LANCZOS)
 
 
 def is_near_white(pixel: tuple[int, int, int, int]) -> bool:
@@ -249,14 +266,15 @@ def load_layer(
 ) -> Image.Image | None:
     if path is None:
         return None
-    preset = get_layout_preset(preset_id)
+    get_layout_preset(preset_id)
+    # Keep the original resolution. Resampling happens once, after placement.
     with Image.open(path) as image:
+        ImageOps.exif_transpose(image, in_place=True)
         if crop_box is not None:
             image = apply_crop_box(image, crop_box)
-        validate_layer_image(image, preset, layer_name)
         if layer_name == "前景套框":
-            image = remove_edge_connected_near_white(image)
-        return normalize_layer(image, preset)
+            return remove_edge_connected_near_white(image)
+        return image.convert("RGBA")
 
 
 def load_layers(
@@ -276,59 +294,68 @@ def load_layers(
     return background, foreground
 
 
-def _place_product(
+def _draw_layer(
+    canvas: Image.Image,
     preset: LayoutPreset,
-    product_image: Image.Image,
-    transform: LayerTransform = IDENTITY_TRANSFORM,
-) -> tuple[Image.Image, tuple[int, int]]:
-    product = crop_visible_area(product_image.convert("RGBA"))
-
-    left, top, right, bottom = preset.safe_box
-    max_width = right - left - BOX_PADDING * 2
-    max_height = bottom - top - BOX_PADDING * 2
-
-    fit_w, fit_h = fit_size(product.size, (max_width, max_height))
-    scaled_w = max(1, round(fit_w * transform.scale))
-    scaled_h = max(1, round(fit_h * transform.scale))
-    resized = product.resize((scaled_w, scaled_h), Image.Resampling.LANCZOS)
-
-    paste_x = left + (right - left - resized.width) // 2 + transform.offset_x
-    paste_y = top + (bottom - top - resized.height) // 2 + transform.offset_y
-    return resized, (paste_x, paste_y)
-
-
-def _apply_layer_transform(
-    layer: Image.Image,
-    canvas_size: tuple[int, int],
+    image: Image.Image,
     transform: LayerTransform,
-) -> Image.Image:
-    if transform.is_identity:
+) -> None:
+    x, y, width, height = placement(preset, image.size, transform)
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(canvas.width, x + width), min(canvas.height, y + height)
+    if x1 <= x0 or y1 <= y0:
+        return
+
+    # Trim the explicit crop before filtering so pixels outside it cannot bleed
+    # into the selection. Scale only the visible region of oversized layers.
+    if transform.crop is not None:
+        image = image.crop(source_box(image.size, transform.crop))
+    visible = (
+        (x0 - x) * image.width / width,
+        (y0 - y) * image.height / height,
+        (x1 - x) * image.width / width,
+        (y1 - y) * image.height / height,
+    )
+    target = x1 - x0, y1 - y0
+    if image.mode not in ("RGBA", "RGB"):
+        image = image.convert("RGBA")
+    if (width, height) != image.size:
+        image = image.resize(target, Image.Resampling.LANCZOS, box=visible)
+    elif target != image.size:
+        image = image.crop(visible)
+    if image.mode == "RGBA":
+        canvas.alpha_composite(image, dest=(x0, y0))
+    else:
+        canvas.paste(image, (x0, y0))
+
+
+def _prepare_static_layer(
+    preset: LayoutPreset,
+    layer: Image.Image | None,
+    transform: LayerTransform,
+) -> Image.Image | None:
+    """Apply a shared layer's crop and placement once per batch, including videos."""
+    if layer is None or (transform.is_identity and layer.size == preset.canvas_size):
         return layer
-    canvas_w, canvas_h = canvas_size
-    new_w = max(1, round(canvas_w * transform.scale))
-    new_h = max(1, round(canvas_h * transform.scale))
-    resized = layer.resize((new_w, new_h), Image.Resampling.LANCZOS)
-    stage = Image.new("RGBA", canvas_size, (0, 0, 0, 0))
-    paste_x = (canvas_w - new_w) // 2 + transform.offset_x
-    paste_y = (canvas_h - new_h) // 2 + transform.offset_y
-    stage.paste(resized, (paste_x, paste_y), resized)
-    return stage
+    staged = Image.new("RGBA", preset.canvas_size)
+    _draw_layer(staged, preset, layer, transform)
+    return staged
 
 
-def _open_product_image(product_path: Path) -> Image.Image:
-    """Return a PIL image suitable for compositing. For videos, returns the
-    first frame so preview / single-call code paths still work."""
+def open_product_image(product_path: Path) -> Image.Image:
+    """Read an oriented still or a video's first frame for the editor."""
     if is_video_file(product_path):
         from core.video import read_first_frame
 
         return read_first_frame(product_path)
     with Image.open(product_path) as image:
+        ImageOps.exif_transpose(image, in_place=True)
         return image.convert("RGBA")
 
 
 def build_composite_frame(
     preset_id: str,
-    product_image: Image.Image,
+    product_image: Image.Image | None,
     background: Image.Image | None = None,
     foreground: Image.Image | None = None,
     *,
@@ -339,29 +366,15 @@ def build_composite_frame(
 ) -> Image.Image:
     preset = get_layout_preset(preset_id)
 
-    if background is None and foreground is None and text_overlay is None:
-        raise ValueError("請加入前景套框、後景底圖或文字。")
-
-    if background is not None and background.size != preset.canvas_size:
-        raise ValueError("後景底圖尺寸未正規化到目前輸出比例。")
-    if foreground is not None and foreground.size != preset.canvas_size:
-        raise ValueError("前景套框尺寸未正規化到目前輸出比例。")
-
-    if background is not None:
-        bg_staged = _apply_layer_transform(background, preset.canvas_size, background_transform)
-        canvas = bg_staged.copy() if bg_staged is background else bg_staged
-    else:
-        canvas = Image.new("RGBA", preset.canvas_size, (0, 0, 0, 0))
-
-    product, paste_position = _place_product(preset, product_image, product_transform)
-
-    overlay = Image.new("RGBA", preset.canvas_size, (0, 0, 0, 0))
-    overlay.paste(product, paste_position, product)
-    result = Image.alpha_composite(canvas, overlay)
-    if foreground is not None:
-        fg_staged = _apply_layer_transform(foreground, preset.canvas_size, foreground_transform)
-        result = Image.alpha_composite(result, fg_staged)
-    return apply_text_overlay(flatten_on_white(result), text_overlay)
+    canvas = Image.new("RGBA", preset.canvas_size, "white")
+    for layer, transform in (
+        (background, background_transform),
+        (product_image, product_transform),
+        (foreground, foreground_transform),
+    ):
+        if layer is not None:
+            _draw_layer(canvas, preset, layer, transform)
+    return apply_text_overlay(canvas, text_overlay)
 
 
 def build_composite(
@@ -375,7 +388,7 @@ def build_composite(
     product_transform: LayerTransform = IDENTITY_TRANSFORM,
     text_overlay: Image.Image | None = None,
 ) -> Image.Image:
-    product_image = _open_product_image(product_path)
+    product_image = open_product_image(product_path)
     return build_composite_frame(
         preset_id,
         product_image,
@@ -397,19 +410,17 @@ def build_layer_preview(
     foreground_transform: LayerTransform = IDENTITY_TRANSFORM,
     text_overlay: Image.Image | None = None,
 ) -> Image.Image:
-    preset = get_layout_preset(preset_id)
     if background is None and foreground is None and text_overlay is None:
         raise ValueError("請加入前景套框、後景底圖或文字。")
-
-    if background is not None:
-        bg_staged = _apply_layer_transform(background, preset.canvas_size, background_transform)
-        canvas = bg_staged.copy() if bg_staged is background else bg_staged
-    else:
-        canvas = Image.new("RGBA", preset.canvas_size, (0, 0, 0, 0))
-    if foreground is not None:
-        fg_staged = _apply_layer_transform(foreground, preset.canvas_size, foreground_transform)
-        canvas = Image.alpha_composite(canvas, fg_staged)
-    return apply_text_overlay(flatten_on_white(canvas), text_overlay)
+    return build_composite_frame(
+        preset_id,
+        None,
+        background=background,
+        foreground=foreground,
+        background_transform=background_transform,
+        foreground_transform=foreground_transform,
+        text_overlay=text_overlay,
+    )
 
 
 def list_products(input_dir: Path) -> list[Path]:
@@ -436,8 +447,6 @@ def _process_video_product(
     preset_id: str,
     background: Image.Image | None,
     foreground: Image.Image | None,
-    background_transform: LayerTransform,
-    foreground_transform: LayerTransform,
     product_transform: LayerTransform,
     frame_progress: FrameProgressCallback | None,
     cancel_check: CancelCheckCallback | None,
@@ -462,8 +471,6 @@ def _process_video_product(
                     frame,
                     background=background,
                     foreground=foreground,
-                    background_transform=background_transform,
-                    foreground_transform=foreground_transform,
                     product_transform=product_transform,
                     text_overlay=text_overlay,
                 )
@@ -527,8 +534,11 @@ def batch_composite(
         foreground_path,
         background_crop_box=background_crop_box,
         foreground_crop_box=foreground_crop_box,
-        allow_empty=text_overlay is not None,
+        allow_empty=True,
     )
+    preset = get_layout_preset(preset_id)
+    background = _prepare_static_layer(preset, background, background_transform)
+    foreground = _prepare_static_layer(preset, foreground, foreground_transform)
     products = list_products_from_source(input_dir)
     total = len(products)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -546,8 +556,6 @@ def batch_composite(
                     preset_id,
                     background,
                     foreground,
-                    background_transform,
-                    foreground_transform,
                     product_transform,
                     frame_progress,
                     cancel_check,
@@ -561,8 +569,6 @@ def batch_composite(
                     product_path,
                     background=background,
                     foreground=foreground,
-                    background_transform=background_transform,
-                    foreground_transform=foreground_transform,
                     product_transform=product_transform,
                     text_overlay=text_overlay,
                 )

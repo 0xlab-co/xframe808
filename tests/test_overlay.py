@@ -54,7 +54,8 @@ class TextOverlayTests(unittest.TestCase):
         photo = compositor.build_composite("1:1", self.product, text_overlay=self.ink)
         for image in (blank, photo):
             self.assertEqual(image.getpixel((330, 500)), (0, 0, 0, 255))
-            self.assertEqual(image.getpixel((0, 0)), (255, 255, 255, 255))
+        self.assertEqual(blank.getpixel((0, 0)), (255, 255, 255, 255))
+        self.assertEqual(photo.getpixel((0, 0)), (255, 0, 0, 255))
         self.assertEqual(blank.getpixel((225, 400)), (255, 255, 255, 255))
         self.assertEqual(photo.getpixel((225, 400)), (255, 0, 0, 255))
 
@@ -66,9 +67,12 @@ class TextOverlayTests(unittest.TestCase):
                     list(compositor.batch_composite("1:1", self.product, output, text_overlay=bad))
                 self.assertFalse(list(output.glob("*")))
 
-    def test_missing_all_layers_still_prevents_export(self):
-        with self.assertRaises(ValueError):
-            list(compositor.batch_composite("1:1", self.product, self.root / "output"))
+    def test_product_without_extra_layers_exports_the_same_as_preview(self):
+        preview = compositor.build_composite("1:1", self.product)
+        [(_, _, path)] = compositor.batch_composite("1:1", self.product, self.root / "output")
+        with Image.open(path) as image:
+            self.assertEqual(image.size, (1080, 1080))
+            self.assertEqual(image.tobytes(), preview.tobytes())
 
     def test_worker_preserves_overlay_on_image_and_every_video_frame_with_audio(self):
         clip = self.root / "影片.mp4"

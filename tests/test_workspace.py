@@ -81,8 +81,8 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(self.w._input_row.text(), str(p))
         self.assertEqual(self.w._preview._canvas._pixmap.width(), 1080)
         self.w._clear_background()
-        self.assertFalse(self.w._action_btn.isEnabled())
-        self.assertIsNone(self.w._preview._canvas._pixmap)
+        self.assertTrue(self.w._action_btn.isEnabled())
+        self.assertEqual(self.w._preview._canvas._pixmap.width(), 1080)
 
     def test_failed_preview_blocks_export_until_replaced(self):
         p = self.products / "無法開啟.png"

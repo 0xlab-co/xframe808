@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PIL import Image
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QImage, QKeySequence, QPixmap
+from PySide6.QtGui import QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFileDialog,
@@ -21,21 +21,19 @@ from PySide6.QtWidgets import (
 )
 
 from core.compositor import (
-    CropBox,
     IDENTITY_TRANSFORM,
     LayerTransform,
     PRESET_ORDER,
     SUPPORTED_EXTENSIONS,
     apply_text_overlay,
-    aspect_ratio_matches,
-    build_composite,
-    build_layer_preview,
+    build_composite_frame,
+    open_product_image,
     get_layout_preset,
     list_products_from_source,
     load_layers,
 )
 from ui import theme
-from ui.crop_dialog import CropDialog
+from ui.image_canvas import pil_to_qpixmap
 from ui.preview import PreviewPane
 from ui.widgets import (
     ActionButton,
@@ -55,13 +53,6 @@ SIDEBAR_WIDTH = 368
 WINDOW_MIN_SIZE = (960, 640)
 
 
-def pil_to_qpixmap(pil_image: Image.Image) -> QPixmap:
-    rgba = pil_image.convert("RGBA")
-    data = rgba.tobytes("raw", "RGBA")
-    qimage = QImage(data, rgba.width, rgba.height, 4 * rgba.width, QImage.Format.Format_RGBA8888)
-    return QPixmap.fromImage(qimage)
-
-
 PRESET_SUBLABEL = {
     "1:1": "1080×1080",
     "9:16": "1080×1920",
@@ -79,12 +70,13 @@ class MainWindow(QMainWindow):
 
         self._worker: CompositeWorker | None = None
         self._current_preset_id = PRESET_ORDER[0]
-        self._layer_cache_key: tuple[str, str, str, str, str] | None = None
-        self._layer_cache: tuple[Image.Image | None, Image.Image | None] | None = None
-        self._layer_crops: dict[str, dict[str, CropBox]] = {
-            "background": {},
-            "foreground": {},
-        }
+        self._layer_cache_key = None
+        self._layer_cache = None
+        self._product_key = None
+        self._product_image = None
+        self._active_layer = "product"
+        self._saved_products = {}
+        self._saved_layers = {"foreground": {}, "background": {}}
         self._bg_transform: LayerTransform = IDENTITY_TRANSFORM
         self._fg_transform: LayerTransform = IDENTITY_TRANSFORM
         self._product_transforms: dict[str, LayerTransform] = {}
@@ -105,13 +97,19 @@ class MainWindow(QMainWindow):
 
         body = QHBoxLayout()
         body.setSpacing(18)
-        body.addWidget(self._build_sidebar())
-        self._preview = PreviewPane()
+        self._sidebar = self._build_sidebar()
+        body.addWidget(self._sidebar)
+        self._preview = PreviewPane(product_panel=self._product_panel)
+        self._preview._canvas.settle_edits.connect(self._settle_edits)
         self._text.picking.connect(self._preview._canvas.set_sampling)
         self._preview._canvas.sampled.connect(self._text.sample_color)
         self._text.page_changed.connect(self._on_text_page)
         self._preview._canvas.text_selected.connect(self._select_text)
         self._preview._canvas.text_moved.connect(self._text.move_to)
+        self._preview.edit_media.connect(self._media_tab.click)
+        self._preview.layer_selected.connect(self._select_image)
+        self._preview._canvas.image_changed.connect(self._on_image_changed)
+        self._preview.crop_mode_changed.connect(self._crop_mode_changed)
         self._preview.thumbnail_clicked.connect(self._on_thumbnail_clicked)
         self._preview.product_transform_changed.connect(self._on_product_transform_changed)
         self._preview.apply_product_transform_to_all_requested.connect(
@@ -162,7 +160,7 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         menu.addAction("開啟輸出資料夾", self._open_output).setEnabled(bool(self._output_row.text()))
         menu.addAction("關於 xFRAME808", lambda: QMessageBox.about(
-            self, "關於 xFRAME808", "xFRAME808  3.5.3\n\n批次為商品圖片與短片加字、套框。\n影片預覽顯示第一幀，輸出會保留原有音軌。"
+            self, "關於 xFRAME808", "xFRAME808  3.6.0\n\n批次為商品圖片與短片加字、套框。\n影片預覽顯示第一幀，輸出會保留原有音軌。"
         ))
         menu.exec(self._menu_btn.mapToGlobal(self._menu_btn.rect().bottomRight()) - QPoint(menu.sizeHint().width(), 0))
         menu.deleteLater()
@@ -239,6 +237,7 @@ class MainWindow(QMainWindow):
         self._text.setVisible(editing)
         self._settings_scroll.verticalScrollBar().setValue(0)
         self._show_selection()
+        self._sync_selection()
         if editing:
             self._text.editor.setFocus()
 
@@ -266,7 +265,7 @@ class MainWindow(QMainWindow):
 
     def _paint_text(self):
         # Keep typing and dragging independent of image I/O and video decoding.
-        if self._base_preview is None or not self._has_selected_layers():
+        if not self._preview_valid or self._base_preview is None or not self._has_content():
             self._update_preview()
             return
         try:
@@ -280,10 +279,12 @@ class MainWindow(QMainWindow):
         overlay, boxes = render_text(self._text.layers, self._base_preview.size)
         image = apply_text_overlay(self._base_preview, overlay)
         self._text_overlay = overlay
+        self._preview._canvas.overlay = pil_to_qpixmap(overlay) if overlay is not None else None
         self._preview.set_pixmap(pil_to_qpixmap(image))
         self._preview._canvas.set_text_boxes(boxes, self._text.index if self._text_tab.isChecked() else -1)
         self._text.sync_geometry(boxes)
         self._preview_valid = True
+        self._sync_selection()
 
     @staticmethod
     def _card(title):
@@ -322,6 +323,8 @@ class MainWindow(QMainWindow):
         self._input_row = PathRow("商品來源", "選擇單一檔案或資料夾", "image", theme.BLUE)
         self._input_row.browse_requested.connect(self._browse_input)
         layout.addWidget(self._input_row)
+        self._product_panel = TransformPanel("商品微調", extra_footer_button_text="套用全部")
+        layout.addWidget(self._product_panel)
         self._fg_row = PathRow("前景套框", "選擇透明或白底圖片", "front", theme.PINK, layer=True)
         self._bg_row = PathRow("後景底圖", "選擇背景圖片", "layers", theme.GREEN, layer=True)
         self._bg_row.browse_requested.connect(self._browse_background)
@@ -342,7 +345,15 @@ class MainWindow(QMainWindow):
             layout.addWidget(row)
             layout.addWidget(panel)
             panel.hide()
+        for key in ("product", "foreground", "background"):
+            panel = self._panel(key)
+            panel.expanded.connect(lambda key=key: self._expand_adjustments(key))
         return card
+
+    def _expand_adjustments(self, key):
+        self._select_image(key)
+        panel = self._panel(key)
+        QTimer.singleShot(0, self, lambda: self._settings_scroll.ensureWidgetVisible(panel, 0, 8))
 
     def _build_bottom(self):
         card, layout, heading = self._card("輸出設定")
@@ -387,27 +398,46 @@ class MainWindow(QMainWindow):
             return IDENTITY_TRANSFORM
         return self._product_transforms.get(str(self._current_product_path), IDENTITY_TRANSFORM)
 
-    def _has_selected_layers(self) -> bool:
-        return bool(self._bg_row.text() or self._fg_row.text() or any(
+    def _has_content(self) -> bool:
+        return bool(self._current_product_path or self._bg_row.text() or self._fg_row.text() or any(
             layer.text.strip() for layer in self._text.layers
         ))
 
-    def _layer_row(self, layer_key: str) -> PathRow:
-        return self._bg_row if layer_key == "background" else self._fg_row
+    def _layer_row(self, key):
+        return self._bg_row if key == "background" else self._fg_row
 
-    def _layer_label(self, layer_key: str) -> str:
-        return "後景底圖" if layer_key == "background" else "前景套框"
+    def _panel(self, key):
+        if key == "product":
+            return self._product_panel
+        return self._bg_transform_panel if key == "background" else self._fg_transform_panel
 
-    def _current_layer_crop(self, layer_key: str) -> CropBox | None:
-        return self._layer_crops[layer_key].get(self._current_preset_id)
+    def _sync_selection(self):
+        available = self._preview._canvas.pictures
+        if self._active_layer not in available:
+            self._active_layer = next((k for k in ("product", "foreground", "background") if k in available), None)
+        self._preview.select_layer(self._active_layer if self._media_tab.isChecked() else None)
 
-    def _selected_layer_specs(self) -> tuple[Path | None, CropBox | None, Path | None, CropBox | None]:
-        bg = Path(self._bg_row.text()) if self._bg_row.text() else None
-        fg = Path(self._fg_row.text()) if self._fg_row.text() else None
-        return bg, self._current_layer_crop("background"), fg, self._current_layer_crop("foreground")
+    def _select_image(self, key):
+        self._active_layer = key
+        self._sync_selection()
+
+    def _crop_mode_changed(self, cropping):
+        self._sidebar.setEnabled(not cropping)
+        self._add_btn.setEnabled(not cropping)
+        self._menu_btn.setEnabled(not cropping)
+        self._enable_export()
+
+    def _on_image_changed(self, key, transform, commit):
+        if self._processing or self._preview.cropping:
+            return
+        self._panel(key).set_transform(transform)
+        self._preview.show_placement(transform)
+        if commit:
+            self._store_transform(key, transform)
+            self._update_state()
 
     def _refresh_layer_row_state(self, layer_key: str) -> None:
-        self._layer_row(layer_key).set_cropped(self._current_layer_crop(layer_key) is not None)
+        self._layer_row(layer_key).set_cropped(self._panel(layer_key).transform().crop is not None)
         panel = self._bg_transform_panel if layer_key == "background" else self._fg_transform_panel
         has_value = bool(self._layer_row(layer_key).text())
         panel.setVisible(has_value)
@@ -415,110 +445,62 @@ class MainWindow(QMainWindow):
         if not has_value:
             panel.set_collapsed(True)
 
-    def _set_layer_selection(self, layer_key: str, path: Path, crop_box: CropBox | None = None) -> None:
-        row = self._layer_row(layer_key)
-        row.set_text(str(path))
-        self._layer_crops[layer_key].clear()
-        if crop_box is not None:
-            self._layer_crops[layer_key][self._current_preset_id] = crop_box
+    def _set_layer_selection(self, layer_key: str, path: Path) -> None:
+        self._saved_layers[layer_key].clear()
+        self._layer_row(layer_key).set_text(str(path))
+        self._panel(layer_key).set_transform(IDENTITY_TRANSFORM)
+        self._store_transform(layer_key, IDENTITY_TRANSFORM)
         self._refresh_layer_row_state(layer_key)
+        self._invalidate_layer_cache()
 
     def _clear_layer_selection(self, layer_key: str) -> None:
+        self._saved_layers[layer_key].clear()
         self._layer_row(layer_key).clear()
-        self._layer_crops[layer_key].clear()
+        self._panel(layer_key).set_transform(IDENTITY_TRANSFORM)
+        self._store_transform(layer_key, IDENTITY_TRANSFORM)
         self._refresh_layer_row_state(layer_key)
-
-    def _normalize_crop_box(self, path: Path, crop_box: CropBox) -> CropBox | None:
-        with Image.open(path) as image:
-            full_box = (0, 0, image.width, image.height)
-            preset = get_layout_preset(self._current_preset_id)
-            if crop_box == full_box and aspect_ratio_matches(image.size, preset):
-                return None
-        return crop_box
-
-    def _image_requires_crop(self, path: Path) -> bool:
-        preset = get_layout_preset(self._current_preset_id)
-        with Image.open(path) as image:
-            return not aspect_ratio_matches(image.size, preset)
-
-    def _run_crop_dialog(
-        self,
-        layer_key: str,
-        path: Path,
-        initial_crop_box: CropBox | None,
-    ) -> tuple[bool, CropBox | None]:
-        dialog = CropDialog(
-            path,
-            self._layer_label(layer_key),
-            self._current_preset_id,
-            get_layout_preset(self._current_preset_id).canvas_size,
-            initial_crop_box=initial_crop_box,
-            parent=self,
-        )
-        if dialog.exec() != dialog.DialogCode.Accepted:
-            return False, None
-        return True, self._normalize_crop_box(path, dialog.crop_box())
 
     def _select_layer_file(self, layer_key: str, title: str) -> None:
         path_str, _ = QFileDialog.getOpenFileName(self, title, "", "Images (*.png *.jpg *.jpeg *.webp)")
-        if not path_str:
-            return
-
-        path = Path(path_str)
-        try:
-            crop_box = None
-            if self._image_requires_crop(path):
-                accepted, crop_box = self._run_crop_dialog(layer_key, path, None)
-                if not accepted:
-                    return
-            self._set_layer_selection(layer_key, path, crop_box)
-            self._invalidate_layer_cache()
+        if path_str:
+            self._set_layer_selection(layer_key, Path(path_str))
             self._update_state()
-        except Exception as exc:
-            QMessageBox.warning(self, "警告", str(exc))
 
     def _edit_layer_crop(self, layer_key: str) -> None:
-        row = self._layer_row(layer_key)
-        if not row.text():
-            return
-        path = Path(row.text())
-        try:
-            accepted, crop_box = self._run_crop_dialog(layer_key, path, self._current_layer_crop(layer_key))
-            if not accepted:
-                return
-            if crop_box is None:
-                self._layer_crops[layer_key].pop(self._current_preset_id, None)
-            else:
-                self._layer_crops[layer_key][self._current_preset_id] = crop_box
-            self._refresh_layer_row_state(layer_key)
-            self._invalidate_layer_cache()
-            self._update_state()
-        except Exception as exc:
-            QMessageBox.warning(self, "警告", str(exc))
+        if layer_key in self._preview._canvas.pictures:
+            self._select_image(layer_key)
+            self._preview.start_crop()
 
     def _invalidate_layer_cache(self) -> None:
         self._layer_cache_key = None
         self._layer_cache = None
 
+    @staticmethod
+    def _file_key(path):
+        if path is None:
+            return None
+        stat = path.stat()
+        return path, stat.st_mtime_ns, stat.st_size
+
+    def _get_product(self):
+        key = self._file_key(self._current_product_path)
+        if key != self._product_key:
+            self._product_image = open_product_image(self._current_product_path) if key else None
+            self._product_key = key
+        return self._product_image
+
+    def _layer_paths(self):
+        return tuple(Path(row.text()) if row.text() else None for row in (self._bg_row, self._fg_row))
+
     def _get_loaded_layers(self) -> tuple[Image.Image | None, Image.Image | None]:
-        bg, bg_crop, fg, fg_crop = self._selected_layer_specs()
-        key = (self._current_preset_id, str(bg or ""), str(bg_crop or ""), str(fg or ""), str(fg_crop or ""))
+        bg, fg = self._layer_paths()
+        key = (self._file_key(bg), self._file_key(fg))
         if key != self._layer_cache_key:
-            self._layer_cache = load_layers(
-                self._current_preset_id,
-                background_path=bg,
-                foreground_path=fg,
-                background_crop_box=bg_crop,
-                foreground_crop_box=fg_crop,
-                allow_empty=True,
-            )
+            self._layer_cache = load_layers(self._current_preset_id, bg, fg, allow_empty=True)
             self._layer_cache_key = key
-        assert self._layer_cache is not None
         return self._layer_cache
 
     def _validate_layers(self) -> str | None:
-        if not self._has_selected_layers():
-            return "請加入文字、前景套框或後景底圖。"
         try:
             self._get_loaded_layers()
         except Exception as exc:
@@ -529,46 +511,55 @@ class MainWindow(QMainWindow):
     def _on_preset_selected(self, preset_id: str) -> None:
         if self._current_preset_id == preset_id:
             return
+        old = self._current_preset_id
+        self._saved_products[old] = self._product_transforms
+        self._saved_layers["background"][old] = self._bg_transform
+        self._saved_layers["foreground"][old] = self._fg_transform
         self._current_preset_id = preset_id
         for pid, btn in self._preset_button_refs.items():
             btn.setChecked(pid == preset_id)
         self._apply_preset_to_preview()
+        # Each ratio uses a separate coordinate space. First use defaults to fit.
+        self._product_transforms = self._saved_products.get(preset_id, {})
+        self._bg_transform = self._saved_layers["background"].get(preset_id, IDENTITY_TRANSFORM)
+        self._fg_transform = self._saved_layers["foreground"].get(preset_id, IDENTITY_TRANSFORM)
+        self._bg_transform_panel.set_transform(self._bg_transform)
+        self._fg_transform_panel.set_transform(self._fg_transform)
+        self._preview.set_current_product(self._current_product_path, self._current_product_transform(), expand=False)
         self._refresh_layer_row_state("background")
         self._refresh_layer_row_state("foreground")
-        self._invalidate_layer_cache()
-        # Canvas pixels differ per preset — transforms in old units no longer
-        # make sense. Reset all transforms on preset switch.
-        self._reset_all_transforms()
         self._update_state()
 
-    def _reset_all_transforms(self) -> None:
-        self._bg_transform = IDENTITY_TRANSFORM
-        self._fg_transform = IDENTITY_TRANSFORM
-        self._product_transforms.clear()
-        self._bg_transform_panel.set_transform(IDENTITY_TRANSFORM)
-        self._fg_transform_panel.set_transform(IDENTITY_TRANSFORM)
-        if self._current_product_path is not None:
-            self._preview.set_current_product(
-                self._current_product_path, IDENTITY_TRANSFORM, expand=False
-            )
+    def _store_transform(self, key, transform):
+        self._active_layer = key
+        if key == "background":
+            self._bg_transform = transform
+        elif key == "foreground":
+            self._fg_transform = transform
+        elif self._current_product_path:
+            path = str(self._current_product_path)
+            if transform.is_identity:
+                self._product_transforms.pop(path, None)
+            else:
+                self._product_transforms[path] = transform
+        if key != "product":
+            self._layer_row(key).set_cropped(transform.crop is not None)
+
+    def _adjust(self, key, t):
+        transform = self._preview._canvas.constrain(t, key)
+        if t != transform:
+            self._panel(key).set_transform(transform)
+        self._store_transform(key, transform)
+        self._schedule_preview()
 
     def _on_bg_transform_changed(self, t: LayerTransform) -> None:
-        self._bg_transform = t
-        self._schedule_preview()
+        self._adjust("background", t)
 
     def _on_fg_transform_changed(self, t: LayerTransform) -> None:
-        self._fg_transform = t
-        self._schedule_preview()
+        self._adjust("foreground", t)
 
     def _on_product_transform_changed(self, t: LayerTransform) -> None:
-        if self._current_product_path is None:
-            return
-        key = str(self._current_product_path)
-        if t.is_identity:
-            self._product_transforms.pop(key, None)
-        else:
-            self._product_transforms[key] = t
-        self._schedule_preview()
+        self._adjust("product", t)
 
     def _on_apply_product_transform_to_all(self) -> None:
         if self._current_product_path is None or not self._products:
@@ -588,6 +579,7 @@ class MainWindow(QMainWindow):
         self._schedule_preview()
 
     def _on_thumbnail_clicked(self, path_str: str) -> None:
+        self._active_layer = "product"
         self._current_product_path = Path(path_str)
         transform = self._product_transforms.get(path_str, IDENTITY_TRANSFORM)
         self._preview.set_current_product(self._current_product_path, transform, expand=False)
@@ -595,7 +587,11 @@ class MainWindow(QMainWindow):
 
     def _schedule_preview(self) -> None:
         self._status_pill_label.clear()
-        if self._has_selected_layers():
+        if self._has_content():
+            canvas = self._preview._canvas
+            if self._active_layer in canvas.pictures:
+                canvas.pictures[self._active_layer].transform = self._panel(self._active_layer).transform()
+                self._sync_selection()
             self._preview_timer.start()
 
     def _browse_background(self) -> None:
@@ -655,7 +651,10 @@ class MainWindow(QMainWindow):
                     self._products = list_products_from_source(path)
             except OSError as exc:
                 self._source_error = f"無法讀取商品來源\n{exc}"
+        self._saved_products.clear()
         self._product_transforms.clear()
+        self._product_image = self._product_key = None
+        self._active_layer = "product"
         self._current_product_path = self._products[0] if self._products else None
         self._preview.set_products(self._products)
         self._preview.set_current_product(self._current_product_path, IDENTITY_TRANSFORM, expand=False)
@@ -667,13 +666,17 @@ class MainWindow(QMainWindow):
             self._output_row.set_text(path)
             self._update_state()
 
+    def _settle_edits(self):
+        if self._preview_timer.isActive() or self._text_timer.isActive():
+            self._update_preview()
+
     def _update_state(self):
         self._status_pill_label.clear()
-        self._preview_timer.stop()
         self._update_preview()
 
     def _update_preview(self):
         self._text_timer.stop()
+        self._preview_timer.stop()
         self._render_preview()
         self._enable_export()
 
@@ -682,7 +685,7 @@ class MainWindow(QMainWindow):
             return
         self._text.canvas_available = self._preview_valid
         valid = (self._preview_valid and bool(self._products) and bool(self._output_row.text())
-                 and self._text.page is None)
+                 and self._text.page is None and not self._preview.cropping)
         self._action_btn.set_mode(ActionButton.MODE_IDLE, enabled=valid)
 
     def _render_preview(self):
@@ -694,23 +697,23 @@ class MainWindow(QMainWindow):
         if self._input_row.text() and not self._products:
             self._preview.set_status("這個來源沒有支援的圖片或影片。", error=True)
             return
-        if not self._has_selected_layers():
-            self._preview.set_status(
-                "請加入文字、前景套框或後景底圖" if self._products else "加入文字或圖層，即可開始預覽"
-            )
+        if not self._has_content():
+            self._preview.set_status("加入商品、文字或圖層，即可開始預覽")
             return
         try:
             background, foreground = self._get_loaded_layers()
-            if background is None and foreground is None:
-                background = Image.new("RGBA", get_layout_preset(self._current_preset_id).canvas_size)
-            args = dict(background=background, foreground=foreground,
-                        background_transform=self._bg_transform, foreground_transform=self._fg_transform)
-            if self._current_product_path:
-                image = build_composite(self._current_preset_id, self._current_product_path,
-                                        product_transform=self._current_product_transform(), **args)
-            else:
-                image = build_layer_preview(self._current_preset_id, **args)
-            self._base_preview = image
+            product = self._get_product()
+            transform = self._current_product_transform()
+            self._base_preview = build_composite_frame(
+                self._current_preset_id, product, background, foreground,
+                background_transform=self._bg_transform, foreground_transform=self._fg_transform,
+                product_transform=transform,
+            )
+            self._preview._canvas.set_images(get_layout_preset(self._current_preset_id), {
+                "background": (background, self._bg_transform),
+                "product": (product, transform),
+                "foreground": (foreground, self._fg_transform),
+            }, self._active_layer)
             self._compose_text()
         except Exception as exc:
             self._preview.set_status(f"無法預覽\n{exc}", error=True)
@@ -727,11 +730,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "警告", "請先選擇輸出資料夾。")
             return
 
-        bg, bg_crop, fg, fg_crop = self._selected_layer_specs()
-        if not self._has_selected_layers():
-            QMessageBox.warning(self, "警告", "請加入文字、前景套框或後景底圖。")
-            return
-
+        bg, fg = self._layer_paths()
         input_source = Path(self._input_row.text())
         output_dir = Path(self._output_row.text())
         try:
@@ -763,8 +762,6 @@ class MainWindow(QMainWindow):
             output_dir,
             background_path=bg,
             foreground_path=fg,
-            background_crop_box=bg_crop,
-            foreground_crop_box=fg_crop,
             background_transform=self._bg_transform,
             foreground_transform=self._fg_transform,
             product_transforms=product_transforms_by_path,
@@ -779,6 +776,7 @@ class MainWindow(QMainWindow):
 
     def _set_processing(self, running: bool, total: int = 0):
         self._processing = running
+        self._preview.workspace.setEnabled(not running)
         for control in (self._bg_row, self._fg_row, self._input_row, self._output_row,
                         self._bg_transform_panel, self._fg_transform_panel,
                         self._preview.product_panel(), self._preview._thumbnails,

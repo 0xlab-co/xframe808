@@ -9,7 +9,7 @@ from pathlib import Path
 import imageio_ffmpeg
 from PIL import Image
 
-from core.compositor import batch_composite, get_layout_preset
+from core.compositor import LayerTransform, batch_composite, get_layout_preset, open_product_image
 from core.video import iter_frames, probe_video
 
 
@@ -49,6 +49,7 @@ class VideoExportTests(unittest.TestCase):
     def export(self, cancel_check=None):
         return list(batch_composite(
             "1:1", self.source, self.output, background_path=self.background,
+            product_transforms={self.source: LayerTransform(mode="safe")},
             frame_progress=lambda current, total, name: self.progress.append((current, total, name)),
             cancel_check=cancel_check,
         ))
@@ -81,6 +82,19 @@ class VideoExportTests(unittest.TestCase):
         self.assertGreaterEqual(len(exported), length)
         self.assertTrue(any(exported[:length]))
         self.assertEqual(exported[:length], original[:length])
+
+    def test_crop_and_move_without_other_layers_apply_to_every_frame(self):
+        self.assertEqual(open_product_image(self.source).size, (64, 64))
+        transform = LayerTransform(offset_x=270, crop=(0.5, 0, 1, 1))
+        [(_, _, output)] = batch_composite(
+            "1:1", self.source, self.output, product_transforms={self.source: transform}
+        )
+        frames = list(iter_frames(output))
+        self.assertEqual(len(frames), 4)
+        for frame, channel in zip(frames, (0, 0, 2, 2)):
+            self.assertGreater(min(frame.getpixel((500, 540))), 240)
+            self.assertGreater(frame.getpixel((580, 540))[channel], 240)
+            self.assertLess(frame.getpixel((580, 540))[1], 15)
 
     def test_cancel_mid_video_leaves_no_partial_or_temporary_files(self):
         self.assertEqual(self.export(cancel_check=lambda: len(self.progress) >= 2), [])

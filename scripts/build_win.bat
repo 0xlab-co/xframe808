@@ -14,10 +14,10 @@ echo.
 echo Build complete. Output: dist\xFRAME808\xFRAME808.exe
 echo.
 echo To share, zip the entire dist\xFRAME808\ folder:
-echo   powershell Compress-Archive -Path dist/xFRAME808 -DestinationPath dist/xFRAME808-3.5.3-Windows-x64-Portable.zip
+echo   powershell Compress-Archive -Path dist/xFRAME808 -DestinationPath dist/xFRAME808-3.6.0-Windows-x64-Portable.zip
 echo.
 echo To build the per-user internal installer (requires NSIS 3):
-echo   python scripts/build_windows_internal.py --stage dist/xFRAME808 --output dist/xFRAME808-3.5.3-Windows-x64-Setup.exe
+echo   python scripts/build_windows_internal.py --stage dist/xFRAME808 --output dist/xFRAME808-3.6.0-Windows-x64-Setup.exe
 echo.
 echo For the separate Inno Setup 6 release workflow:
-echo   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=3.5.3 scripts\installer.iss
+echo   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=3.6.0 scripts\installer.iss

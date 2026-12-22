@@ -15,6 +15,9 @@ from PySide6.QtSvg import QSvgRenderer
 # Raw inner markup (viewBox 0 0 24 24). We wrap with the right stroke color
 # per request so tint can follow theme state.
 _ICON_PATHS: dict[str, str] = {
+    "crop": '<path d="M6 3v15h15M3 6h15v15"/>',
+    "fit": '<path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4"/><rect x="7" y="8" width="10" height="8" rx="1"/>',
+    "fill": '<path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5M4 4l6 6m4 4 6 6M4 20l6-6m4-4 6-6"/>',
     "type": '<path d="M4 7V4h16v3M12 4v16M8 20h8"/>',
     "trash": '<path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/>',
     "align-left": '<path d="M4 5h16M4 10h10M4 15h16M4 20h10"/>',

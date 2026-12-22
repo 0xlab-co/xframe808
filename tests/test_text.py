@@ -216,7 +216,7 @@ class TextTests(unittest.TestCase):
         self.w._reload_product_list()
         self.panel.editor.setPlainText("   \n")
         self.w._update_state()
-        self.assertFalse(self.w._action_btn.isEnabled())
+        self.assertTrue(self.w._action_btn.isEnabled())
         self.panel.editor.setPlainText("全系列任選 85 折")
         self.w._update_preview()
         self.assertTrue(self.w._action_btn.isEnabled())
