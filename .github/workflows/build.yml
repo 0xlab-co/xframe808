@@ -104,8 +104,10 @@ jobs:
           name: xFRAME808-Windows-Setup
           path: dist/installer/xFRAME808-Windows-Setup.exe
 
+      # v3.6.1 ships the verified per-user NSIS installer and portable ZIP.
+      # Keep the separate Inno Setup build in Actions for this tag only.
       - name: Upload to release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') && github.ref_name != 'v3.6.1'
         uses: softprops/action-gh-release@v3
         with:
           files: |
