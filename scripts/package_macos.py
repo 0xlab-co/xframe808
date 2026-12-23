@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "xFRAME808"
 IDENTIFIER = "com.0xlab.xframe808"
-VERSION = "3.6.1"
+VERSION = "3.7.0"
 
 
 @dataclass(frozen=True)
@@ -140,7 +140,7 @@ def freeze(work: Path, identity: str | None) -> Path:
     helpers = list(ffmpeg_dir.glob("ffmpeg-*"))
     if len(helpers) != 1 or not icon.is_file():
         raise ValueError("Expected one imageio-ffmpeg binary and assets/xframe.icns.")
-    run("lipo", "-verify_arch", "arm64", helpers[0])
+    run("lipo", helpers[0], "-verify_arch", "arm64")
     os.environ["PYINSTALLER_STRICT_BUNDLE_CODESIGN_ERROR"] = "1"
     os.environ["PYINSTALLER_CONFIG_DIR"] = str(work / "pyinstaller-cache")
     run(sys.executable, "-m", "PyInstaller", "--onedir", "--windowed",
@@ -162,8 +162,8 @@ def freeze(work: Path, identity: str | None) -> Path:
     flags = ["--options", "runtime", "--timestamp"] if identity else []
     run("codesign", "--force", "--sign", identity or "-", *flags, app)
     helper = bundled_ffmpeg(app)
-    run("lipo", "-verify_arch", "arm64", contents / "MacOS" / NAME)
-    run("lipo", "-verify_arch", "arm64", helper)
+    run("lipo", contents / "MacOS" / NAME, "-verify_arch", "arm64")
+    run("lipo", helper, "-verify_arch", "arm64")
     verify_signature(helper, identity)
     verify_signature(app, identity)
     run(helper, "-hide_banner", "-version")

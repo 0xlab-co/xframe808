@@ -96,6 +96,25 @@ class VideoExportTests(unittest.TestCase):
             self.assertGreater(frame.getpixel((580, 540))[channel], 240)
             self.assertLess(frame.getpixel((580, 540))[1], 15)
 
+    def test_svg_foreground_and_background_on_every_frame(self):
+        front, back = (self.source.parent / f"{name}.svg" for name in ("front", "back"))
+        for path, width, color in ((front, 10, "white"), (back, 100, "lime")):
+            path.write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+                f'<rect width="{width}" height="100" fill="{color}"/></svg>'
+            )
+        [(_, _, output)] = batch_composite(
+            "1:1", self.source, self.output, foreground_path=front, background_path=back,
+            product_transforms={self.source: LayerTransform(scale=0.5)},
+        )
+        frames = list(iter_frames(output))
+        self.assertEqual(len(frames), 4)
+        for frame, channel in zip(frames, (0, 0, 2, 2)):
+            self.assertGreater(min(frame.getpixel((40, 540))), 240)
+            self.assertGreater(frame.getpixel((980, 540))[1], 240)
+            self.assertGreater(frame.getpixel((540, 540))[channel], 240)
+        self.assertEqual(decode_audio(output)[:32000], decode_audio(self.source)[:32000])
+
     def test_cancel_mid_video_leaves_no_partial_or_temporary_files(self):
         self.assertEqual(self.export(cancel_check=lambda: len(self.progress) >= 2), [])
         self.assertEqual(self.progress, [(1, 4, self.source.name), (2, 4, self.source.name)])

@@ -25,6 +25,7 @@ from core.compositor import (
     LayerTransform,
     PRESET_ORDER,
     SUPPORTED_EXTENSIONS,
+    LAYER_EXTENSIONS,
     apply_text_overlay,
     build_composite_frame,
     open_product_image,
@@ -59,6 +60,7 @@ PRESET_SUBLABEL = {
     "16:9": "1920×1080",
     "3:4": "1080×1440",
 }
+LAYER_FILE_FILTER = f"圖層圖片 ({' '.join(f'*{ext}' for ext in LAYER_EXTENSIONS)})"
 PRODUCT_FILE_FILTER = f"商品檔案 ({' '.join(f'*{ext}' for ext in SUPPORTED_EXTENSIONS)})"
 
 
@@ -142,7 +144,7 @@ class MainWindow(QMainWindow):
 
     def _show_about(self):
         QMessageBox.about(self, "關於 xFRAME808",
-                          "xFRAME808  3.6.1\n\n批次為商品圖片與短片加字、套框。\n影片預覽顯示第一幀，輸出會保留原有音軌。")
+                          "xFRAME808  3.7.0\n\n批次為商品圖片與短片加字、套框。\n影片預覽顯示第一幀，輸出會保留原有音軌。")
 
     def _open_output(self):
         path = self._output_row.text()
@@ -305,8 +307,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._input_row)
         self._product_panel = TransformPanel("商品微調", extra_footer_button_text="套用全部")
         layout.addWidget(self._product_panel)
-        self._fg_row = PathRow("前景套框", "選擇透明或白底圖片", "front", theme.PINK, layer=True)
-        self._bg_row = PathRow("後景底圖", "選擇背景圖片", "layers", theme.GREEN, layer=True)
+        self._fg_row = PathRow("前景套框", "選擇圖片或靜態 SVG", "front", theme.PINK, layer=True)
+        self._bg_row = PathRow("後景底圖", "選擇圖片或靜態 SVG", "layers", theme.GREEN, layer=True)
         self._bg_row.browse_requested.connect(self._browse_background)
         self._bg_row.crop_requested.connect(self._crop_background)
         self._bg_row.clear_requested.connect(self._clear_background)
@@ -447,7 +449,7 @@ class MainWindow(QMainWindow):
         self._refresh_layer_row_state(layer_key)
 
     def _select_layer_file(self, layer_key: str, title: str) -> None:
-        path_str, _ = QFileDialog.getOpenFileName(self, title, "", "Images (*.png *.jpg *.jpeg *.webp)")
+        path_str, _ = QFileDialog.getOpenFileName(self, title, "", LAYER_FILE_FILTER)
         if path_str:
             self._set_layer_selection(layer_key, Path(path_str))
             self._update_state()
@@ -480,7 +482,7 @@ class MainWindow(QMainWindow):
 
     def _get_loaded_layers(self) -> tuple[Image.Image | None, Image.Image | None]:
         bg, fg = self._layer_paths()
-        key = (self._file_key(bg), self._file_key(fg))
+        key = (self._current_preset_id, self._file_key(bg), self._file_key(fg))
         if key != self._layer_cache_key:
             self._layer_cache = load_layers(self._current_preset_id, bg, fg, allow_empty=True)
             self._layer_cache_key = key

@@ -13,7 +13,9 @@ SetCompressorDictSize 32
 !include "x64.nsh"
 !include "WinVer.nsh"
 !define APP "xFRAME808"
-!define DISPLAY "xFRAME808 內部版"
+!define DISPLAY "xFRAME808 (x64)"
+; Keep the per-user installation identity so the 3.6.1 build upgrades in place.
+!define PREVIOUS_DISPLAY "xFRAME808 內部版"
 !define ROOT "$LOCALAPPDATA\Programs\xFRAME808-Internal"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\xFRAME808-Internal"
 !define REMOVE "Uninstall-xFRAME808.exe"
@@ -90,6 +92,11 @@ Section "xFRAME808 主程式與開始功能表捷徑" SEC_MAIN
   !include "install.nsh"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\${REMOVE}"
+  ReadRegStr $0 HKCU "${REGKEY}" "DisplayName"
+  ${If} $0 == "${PREVIOUS_DISPLAY}"
+    Delete "$SMPROGRAMS\${PREVIOUS_DISPLAY}.lnk"
+    Delete "$DESKTOP\${PREVIOUS_DISPLAY}.lnk"
+  ${EndIf}
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "${DISPLAY}"
   WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${REGKEY}" "Publisher" "0xlab"

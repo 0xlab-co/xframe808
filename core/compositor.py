@@ -17,6 +17,7 @@ BOX_PADDING = 20
 OUTPUT_SUFFIX = "_套框"
 SUPPORTED_IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
 SUPPORTED_EXTENSIONS = SUPPORTED_IMAGE_EXTENSIONS + VIDEO_EXTENSIONS
+LAYER_EXTENSIONS = SUPPORTED_IMAGE_EXTENSIONS + (".svg",)
 ASPECT_RATIO_TOLERANCE = 0.005
 NEAR_WHITE_THRESHOLD = 245
 CropBox = tuple[int, int, int, int]
@@ -266,7 +267,13 @@ def load_layer(
 ) -> Image.Image | None:
     if path is None:
         return None
-    get_layout_preset(preset_id)
+    preset = get_layout_preset(preset_id)
+    if path.suffix.lower() == ".svg":
+        from core.svg_layer import render_svg_layer
+
+        # White vector strokes are artwork. Only apply edge removal to bitmaps.
+        layer = render_svg_layer(path, max(preset.canvas_size))
+        return apply_crop_box(layer, crop_box) if crop_box is not None else layer
     # Keep the original resolution. Resampling happens once, after placement.
     with Image.open(path) as image:
         ImageOps.exif_transpose(image, in_place=True)

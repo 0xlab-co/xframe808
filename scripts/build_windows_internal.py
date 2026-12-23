@@ -15,7 +15,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
-VERSION = "3.6.1"
+VERSION = "3.7.0"
 MAIN = "xFRAME808.exe"
 UNINSTALL = "Uninstall-xFRAME808.exe"
 

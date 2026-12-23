@@ -1,20 +1,32 @@
-# xFRAME808 3.6.1
+# xFRAME808 3.7.0
 
 桌面商品套框工具。選擇一張圖片、一支影片或整個資料夾，直接在預覽上排版、裁切和加字，再批次輸出。
 
-**[下載 v3.6.1 內部測試版](https://github.com/0xlab-co/xframe808/releases/tag/v3.6.1)** · [安裝與操作說明](docs/internal-install.md) · [完整更新紀錄](CHANGELOG.md)
+**[下載 v3.7.0 正式版](https://github.com/0xlab-co/xframe808/releases/tag/v3.7.0)** · [安裝與操作說明](docs/internal-install.md) · [完整更新紀錄](CHANGELOG.md)
+
+## 使用 SVG 套框與底圖
+
+1. 在「商品來源」選取商品照片、影片或資料夾。要把圖案蓋在商品上方，請從「前景套框」選擇 `.svg`。要把圖案放在商品下方，請選「後景底圖」。
+2. 在預覽上方選取圖層。透明區域會露出下方素材，白色邊線會保留。拖曳移動、拉角縮放、雙擊裁切。切換比例時，程式會依畫布尺寸重新繪製 SVG。
+3. 按「開始套框」即可套用到整批圖片或影片。商品來源仍使用一般圖片或影片，資料夾中的 SVG 不會被當作商品。成品是 PNG 或影片，原始 SVG 會保留。
+
+支援 8 MB 以內的 UTF-8 靜態 SVG，包含基本圖形、路徑、透明度和檔案內的漸層。匯出時請把文字轉成外框，將填色和描邊寫成圖形屬性。動畫、連結或嵌入圖片、CSS 樣式、遮罩、剪裁路徑、濾鏡及 DTD 均不支援。複雜圖稿可改用透明 PNG。
+
+經常變動的日期或價格建議留空，再用「文字」頁籤輸入。轉成外框的字是圖形，無法逐字修改。
+
+[試用春日花框 SVG](docs/examples/spring-frame.svg) · [下載圖文指南與範例](https://github.com/0xlab-co/xframe808/releases/download/v3.7.0/xFRAME808-3.7.0-Guide.zip)
 
 ## 第二代操作介面
 
 加入商品後會自動等比例置中，點縮圖就能切換預覽。在畫布上方依「前景 → 商品 → 後景」選擇圖層，拖曳圖片移動位置、拉四角縮放、雙擊裁切。需要精準調整時，再展開左欄的微調工具。
 
-![新版合成預覽。中央選取商品，四角可直接縮放，底部縮圖可切換商品。](docs/images/preview-3.6.1.png)
+![春日花框 SVG 疊在商品照片和後景上方，框內透明，白色花瓣與綠色漸層完整保留。](docs/images/svg-3.7.0.png)
 
 ## 安裝
 
-- Apple 晶片的 Mac 需 macOS 13 或更新版本。內部版 DMG 已用 Developer ID 簽署，未經 Apple 公證，首次開啟可能被擋下。詳見 [Mac 安裝與發行](docs/macos.md)。
-- Windows 10 1809 以上或 Windows 11 x64 可選繁中安裝版或免安裝版。安裝版只在目前帳號建立「xFRAME808 內部版」。免安裝版請解壓整個資料夾。兩者皆未加上 Windows 程式碼簽章。
-- 詳見[內部版安裝說明](docs/internal-install.md)。本次在 Apple 晶片 Mac 和 Wine 的 Windows 相容環境驗證，尚未在 Windows 實機驗收。
+- Apple 晶片的 Mac 需 macOS 13 或更新版本。DMG 已用 Developer ID 簽署，未經 Apple 公證，首次開啟可能被擋下。詳見 [Mac 安裝與發行](docs/macos.md)。
+- Windows 10 1809 以上或 Windows 11 x64 可選繁中安裝版或免安裝版。安裝版只在目前帳號建立「xFRAME808 (x64)」。免安裝版請解壓整個資料夾。兩者皆未加上 Windows 程式碼簽章。
+- 詳見[安裝說明](docs/internal-install.md)。本次在 Apple 晶片 Mac 和 Wine 的 Windows 相容環境驗證，尚未在 Windows 實機驗收。
 
 ## 商品來源與輸出
 
@@ -59,7 +71,7 @@
 
 - 圖片一律輸出 PNG。影片逐幀套框，沿用來源容器，優先保留第一條原音軌，若不相容則改用 AAC 或 Opus。影片只支援不透明素材。前景與後景僅支援靜圖。
 - 檔名加上 `_套框`，若已有相同名稱就依序加上 `_2`、`_3`。不覆寫既有成品。
-- 前景僅移除與邊緣相連的近白色，最後合成白底。點左欄已選圖層可更換、裁切或移除。
+- 點陣圖前景僅移除與邊緣相連的近白色，SVG 使用原圖的透明度，最後合成白底。點左欄已選圖層可更換、裁切或移除。
 - 如果來源不存在或沒有支援的檔案，請重新選擇。若單張預覽失敗，先檢查該檔案。批次輸出碰到無法解碼的檔案會停止。
 
 ## 從原始碼執行
@@ -76,16 +88,16 @@ python main.py
 
 App 圖示與空白預覽共用 `assets/xframe.svg`。修改圖稿時請保留 `photos` 群組，並在 Mac 上執行 `python scripts/build_icons.py`，同步更新 PNG、ICNS 和 ICO。一般打包可直接使用已產生的檔案。
 
-macOS 建置、簽署和公證請參考 [docs/macos.md](docs/macos.md)。在 Windows x64 的 PowerShell 內啟用上述環境並安裝 NSIS 3 Unicode 版。將 makensis 加入 PATH，或用 `--makensis` 指定完整路徑。從專案根目錄執行下列指令即可重建內部版。
+macOS 建置、簽署和公證請參考 [docs/macos.md](docs/macos.md)。在 Windows x64 的 PowerShell 內啟用上述環境並安裝 NSIS 3 Unicode 版。將 makensis 加入 PATH，或用 `--makensis` 指定完整路徑。從專案根目錄執行下列指令即可重建個人帳號安裝版。
 
 ```powershell
 python -m pip install pyinstaller==6.22.3
 .\scripts\build_win.bat
-python scripts/build_windows_internal.py --stage dist/xFRAME808 --output dist/xFRAME808-3.6.1-Windows-x64-Setup.exe
-Compress-Archive -Path dist/xFRAME808 -DestinationPath dist/xFRAME808-3.6.1-Windows-x64-Portable.zip
+python scripts/build_windows_internal.py --stage dist/xFRAME808 --output dist/xFRAME808-3.7.0-Windows-x64-Setup.exe
+Compress-Archive -Path dist/xFRAME808 -DestinationPath dist/xFRAME808-3.7.0-Windows-x64-Portable.zip
 ```
 
-建置前請確認輸出資料夾沒有額外檔案。NSIS 依照安裝清單逐一移除檔案，保留使用者另加的檔案。既有的 GitHub Actions 發行流程仍使用 Inno Setup 6，Mac 作業只產生本機測試用的 DMG。
+建置前請確認輸出資料夾沒有額外檔案。NSIS 依照安裝清單逐一移除檔案，保留使用者另加的檔案。GitHub Actions 另用 Inno Setup 6 驗證 Windows 打包流程。Mac 雲端作業只產生測試用 DMG。發行頁提供另行驗證的 NSIS 安裝程式、免安裝 ZIP 與 Developer ID 簽署的 DMG。
 
 ## 介面與授權
 

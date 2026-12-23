@@ -1,4 +1,4 @@
-xFRAME808 3.6.1
+xFRAME808 3.7.0
 This application uses the following third-party components.
 
 Python 3.12 — https://www.python.org/ (Python.txt)

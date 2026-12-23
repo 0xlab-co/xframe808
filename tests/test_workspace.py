@@ -107,7 +107,7 @@ class WorkspaceTests(unittest.TestCase):
         with patch("ui.main_window.QMessageBox.about") as about:
             self.w._brand.linkActivated.emit("about")
             self.assertEqual(about.call_args.args[1], "關於 xFRAME808")
-            self.assertIn("3.6.1", about.call_args.args[2])
+            self.assertIn("3.7.0", about.call_args.args[2])
 
     def test_source_shortcut_disabled_during_crop(self):
         self.w._input_row.clear()

@@ -1,12 +1,12 @@
-# xFRAME808 3.6.1 公司內部安裝說明
+# xFRAME808 3.7.0 安裝與操作說明
 
-請從公司指定來源取得其中一份檔案。程式已附圖片和影片處理工具，兩個平台都不必另裝 Python、FFmpeg 或 Wine。
+請從 [GitHub 發行頁](https://github.com/0xlab-co/xframe808/releases/tag/v3.7.0) 或公司指定來源取得適合的版本。程式已附圖片和影片處理工具，兩個平台都不必另裝 Python、FFmpeg 或 Wine。
 
 | 電腦 | 選擇的檔案 |
 | --- | --- |
-| Apple 晶片 Mac，macOS 13 以上 | `xFRAME808-3.6.1-macOS-arm64-signed.dmg` |
-| Windows 10 1809 以上或 Windows 11，x64 | `xFRAME808-3.6.1-Windows-x64-Setup.exe` |
-| 同上，想直接從資料夾使用 | `xFRAME808-3.6.1-Windows-x64-Portable.zip` |
+| Apple 晶片 Mac，macOS 13 以上 | `xFRAME808-3.7.0-macOS-arm64-signed.dmg` |
+| Windows 10 1809 以上或 Windows 11，x64 | `xFRAME808-3.7.0-Windows-x64-Setup.exe` |
+| 同上，想直接從資料夾使用 | `xFRAME808-3.7.0-Windows-x64-Portable.zip` |
 
 ## Mac
 
@@ -19,13 +19,25 @@
 
 ## Windows
 
-**安裝版**　先關閉舊版，再執行 Setup。依照繁中精靈操作，可選擇建立桌面捷徑。安裝只影響目前帳號，可從開始功能表開啟「xFRAME808 內部版」。更新時先關閉程式再執行新版 Setup。若電腦另有舊版 xFRAME808，舊版仍會保留。
+**安裝版**　先關閉舊版，再執行 Setup。依照繁中精靈操作，可選擇建立桌面捷徑。安裝只影響目前帳號，可從開始功能表開啟「xFRAME808 (x64)」。從 v3.6.1 個人帳號安裝版更新時，安裝程式會沿用原目錄並更新捷徑。早期使用其他安裝程式安裝的版本可能仍會保留。
 
 **免安裝版**　對 ZIP 按右鍵選「解壓縮全部」，從解壓後的 xFRAME808 資料夾執行 `xFRAME808.exe`。請保留同層的 `_internal` 資料夾。更新時請解壓到新的資料夾。
 
 兩個版本均未使用 Windows 程式碼簽章。若 [Microsoft Defender SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) 或公司政策阻擋執行，請聯絡公司資訊人員確認檔案，不要關閉防護。
 
 點左上角的「xFRAME808」可查看目前的版本。
+
+## 使用 SVG 套框與底圖
+
+1. 在「商品來源」選取商品照片、影片或資料夾。要把圖案蓋在商品上方，請從「前景套框」選擇 `.svg`。要把圖案放在商品下方，請選「後景底圖」。
+2. 在預覽上方選取圖層。透明區域會露出下方素材，白色邊線會保留。拖曳移動、拉角縮放、雙擊裁切。切換比例時，程式會依畫布尺寸重新繪製 SVG。
+3. 按「開始套框」即可套用到整批圖片或影片。商品來源仍使用一般圖片或影片，資料夾中的 SVG 不會被當作商品。成品是 PNG 或影片，原始 SVG 會保留。
+
+支援 8 MB 以內的 UTF-8 靜態 SVG，包含基本圖形、路徑、透明度和檔案內的漸層。匯出時請把文字轉成外框，將填色和描邊寫成圖形屬性。動畫、連結或嵌入圖片、CSS 樣式、遮罩、剪裁路徑、濾鏡及 DTD 均不支援。複雜圖稿可改用透明 PNG。
+
+經常變動的日期或價格建議留空，再用「文字」頁籤輸入。轉成外框的字是圖形，無法逐字修改。
+
+圖文指南內附 `春日花框.svg`，可在 1:1 畫布的「前景套框」開啟試用。
 
 ## 在預覽上調整圖片
 
